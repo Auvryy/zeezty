@@ -9,7 +9,7 @@ export function studioScene(bounce: [number, number, number] = [0.55, 0.75, 1]) 
   const s = new THREE.Scene();
   const room = new THREE.Mesh(
     new THREE.BoxGeometry(30, 20, 30),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.13, 0.16), side: THREE.BackSide }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 0.1, 0.14), side: THREE.BackSide }),
   );
   s.add(room);
 
@@ -22,11 +22,12 @@ export function studioScene(bounce: [number, number, number] = [0.55, 0.75, 1]) 
     m.lookAt(0, 0, 0);
     s.add(m);
   };
-  panel(7, 5, 7, [-8, 4, 7]); // key softbox, front left
+  panel(7, 5, 8.5, [-8, 4, 7]); // key softbox, front left
   panel(14, 1.6, 5, [0, 9, 1]); // top strip
-  panel(1.4, 10, 9, [9, 0.5, -3]); // rim strip, right
-  panel(1.2, 9, 4, [-9, 0, -5]); // rim strip, left
-  panel(8, 3, 1.4, [0, -2, 11]); // soft front fill
+  panel(1.4, 10, 10.5, [9, 0.5, -3]); // rim strip, right
+  panel(1.2, 9, 5.5, [-9, 0, -5]); // rim strip, left
+  panel(1.1, 9, 6, [8, 3, -5], [0.75, 0.94, 1]); // cool edge strip
+  panel(8, 3, 1.2, [0, -2, 11]); // soft front fill
   panel(20, 20, 0.9, [0, -9, 0], bounce); // cool bounce from below (the ice and the blue page)
   return s;
 }
@@ -153,4 +154,36 @@ export function condensationMaps(width: number, height: number) {
   const roughTex = new THREE.CanvasTexture(rough);
   bumpTex.anisotropy = roughTex.anisotropy = 8;
   return { bump: bumpTex, roughness: roughTex };
+}
+
+/** Soft chilled vapor puff for landing and chill bursts. */
+export function mistTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 128;
+  const g = cv.getContext("2d")!;
+  const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+  gr.addColorStop(0, "rgba(238, 246, 255, 0.68)");
+  gr.addColorStop(0.45, "rgba(238, 246, 255, 0.28)");
+  gr.addColorStop(1, "rgba(238, 246, 255, 0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Soft deep-blue float shadow to ground the cup once the ice drops away. */
+export function shadowTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 128;
+  const g = cv.getContext("2d")!;
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, "rgba(11, 61, 145, 0.34)");
+  gr.addColorStop(0.5, "rgba(11, 61, 145, 0.13)");
+  gr.addColorStop(1, "rgba(11, 61, 145, 0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

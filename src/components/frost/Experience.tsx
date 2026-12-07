@@ -3,10 +3,10 @@
 import Lenis from "lenis";
 import { useEffect, useRef, useState } from "react";
 import { loaderPaths, UNIT, VIEW } from "./cup";
-import { SECTION_COUNT, Stage } from "./Stage";
+import { HighlightPart, SECTION_COUNT, Stage, Variant } from "./Stage";
 
 const NAME = "Zeezty";
-const MIN_LOAD = 1.5; // seconds: long enough to read the cup filling
+const MIN_LOAD = 1.15; // seconds: long enough to read the cup filling
 const LOADER_PX = 220; // size of the loader drawing
 const TILT = 14; // degrees the drawing tips when loading is done; the model takes over at this angle
 const TILT_MS = 520;
@@ -15,15 +15,22 @@ const PATHS = loaderPaths();
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const DETAILS = [
-  ["Drinks", "Chiffon Cake Frost, Cream Frost"],
-  ["Topping", "Chiffon cake crumbs"],
-  ["Served", "Cold, blended with ice"],
+const DETAILS: { key: Exclude<HighlightPart, null>; label: string; value: string }[] = [
+  { key: "drinks", label: "Drinks", value: "Chiffon Cake Frost, Cream Frost" },
+  { key: "topping", label: "Topping", value: "Chiffon cake crumbs" },
+  { key: "served", label: "Served", value: "Cold, blended with ice" },
 ];
 
-const MENU = [
-  { name: "Chiffon Cake Frost", note: "Cream frost under a heap of chiffon cake crumbs.", token: "--pink" },
-  { name: "Cream Frost", note: "Cream blended with ice.", token: "--cyan" },
+const MENU: { id: Variant; name: string; note: string; token: string }[] = [
+  { id: "chiffon", name: "Chiffon Cake Frost", note: "Cream frost under a heap of chiffon cake crumbs.", token: "--pink" },
+  { id: "cream", name: "Cream Frost", note: "Cream blended with ice.", token: "--cyan" },
+];
+
+const SECTIONS = [
+  { href: "#top", label: "Top" },
+  { href: "#drink", label: "The drink" },
+  { href: "#frosts", label: "Two frosts" },
+  { href: "#cold", label: "Finish" },
 ];
 
 type Phase = "load" | "tilt" | "out";
@@ -69,24 +76,30 @@ function Loader({ fillRef, pctRef, phase }: { fillRef: React.Ref<SVGGElement>; p
         <path d={PATHS.body} stroke="var(--white)" strokeWidth="2.4" strokeLinejoin="round" />
         <path d={PATHS.mound} stroke="var(--white)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-      <span
-        ref={pctRef}
-        className="loader-pct num absolute left-1/2 top-1/2 -translate-x-1/2 font-mono text-sm text-white"
+      <div
+        className="loader-pct pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 flex-col items-center gap-1"
         style={{ marginTop: LOADER_PX * 0.42 }}
       >
-        0
-      </span>
+        <span ref={pctRef} className="num font-mono text-sm text-white">
+          0
+        </span>
+        <span className="font-display text-xs tracking-tight text-white/65">{NAME.toLowerCase()}</span>
+      </div>
     </div>
   );
 }
 
 export default function Experience() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<Stage | null>(null);
   const fillRef = useRef<SVGGElement>(null);
   const pctRef = useRef<HTMLSpanElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
   const [phase, setPhase] = useState<Phase>("load");
+  const [variant, setVariant] = useState<Variant>("chiffon");
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -99,11 +112,14 @@ export default function Experience() {
 
     let stage: Stage | null = null;
     let disposed = false;
+    let hasLanded = false;
     const timers: number[] = [];
 
     const land = () => {
+      hasLanded = true;
       heroRef.current?.setAttribute("data-in", "");
       headerRef.current?.setAttribute("data-in", "");
+      railRef.current?.setAttribute("data-in", "");
       lenis.start();
     };
 
@@ -131,7 +147,7 @@ export default function Experience() {
       const cap = reducedMotion ? 1 : Math.min(1, (now - t0) / 1000 / MIN_LOAD);
       // steady fill toward what has really loaded, by the clock
       const goal = Math.min(target, cap);
-      shown = Math.min(goal, shown + dt * (goal >= 1 ? 1.6 : 0.9));
+      shown = Math.min(goal, shown + dt * (goal >= 1 ? 1.8 : 1.1));
       const y = PATHS.fillBottom - shown * (PATHS.fillBottom - PATHS.fillTop + 4);
       if (fillRef.current) fillRef.current.style.transform = `translateY(${y}px)`;
       if (pctRef.current) pctRef.current.textContent = String(Math.round(shown * 100));
@@ -155,6 +171,7 @@ export default function Experience() {
             colors: { white: css("--white"), frost: css("--frost"), pink: css("--pink"), cyan: css("--cyan"), deep: css("--deep") },
             onImpact: land,
           });
+          stageRef.current = stage;
           stage.setHandoff((LOADER_PX / VIEW) * UNIT, (TILT * Math.PI) / 180);
           target = 0.7;
           await stage.prepare();
@@ -164,30 +181,111 @@ export default function Experience() {
         } catch {
           canvas.style.display = "none"; // no WebGL: the page still reads fine
           stage = null;
+          stageRef.current = null;
         }
         target = 1;
       });
 
-    // ---- scroll ----
+    // ---- scroll & footer clearance ----
     const update = () => {
-      const s = lenis.scroll / window.innerHeight;
+      const h = Math.max(1, window.innerHeight);
+      const s = lenis.scroll / h;
       stage?.setScroll(s);
       stage?.setRunning(s < SECTION_COUNT + 0.6);
+
+      if (headerRef.current) {
+        if (s > 0.35) headerRef.current.setAttribute("data-scrolled", "");
+        else headerRef.current.removeAttribute("data-scrolled");
+      }
+
+      if (footerRef.current) {
+        const footerH = footerRef.current.offsetHeight;
+        const extraOverlap = Math.max(0, h - footerRef.current.getBoundingClientRect().top - footerH);
+        stage?.setFooterLift(extraOverlap);
+      }
+
+      if (railRef.current) {
+        const active = Math.min(SECTION_COUNT - 1, Math.max(0, Math.round(s)));
+        railRef.current.querySelectorAll<HTMLElement>("[data-dot]").forEach((dot, idx) => {
+          dot.setAttribute("data-active", String(idx === active));
+        });
+      }
     };
     lenis.on("scroll", update);
     window.addEventListener("resize", update);
 
-    const onPointer = (e: PointerEvent) => {
-      stage?.setPointer((e.clientX / window.innerWidth) * 2 - 1, -((e.clientY / window.innerHeight) * 2 - 1));
+    // ---- tactile cup pointer interaction ----
+    type DragState = { id: number; startX: number; startY: number; lastX: number; moved: boolean; lockedScroll: boolean };
+    let drag: DragState | null = null;
+    const isInteractiveUI = (targetEl: EventTarget | null) =>
+      targetEl instanceof Element && Boolean(targetEl.closest("a, button, header, footer, .frost-card, .frost-pill"));
+
+    const toNdc = (e: PointerEvent): [number, number] => [
+      (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1,
+      -((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1),
+    ];
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (isInteractiveUI(e.target)) return;
+      const [nx, ny] = toNdc(e);
+      if (!stage?.hitTestCup(nx, ny)) return;
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastX: e.clientX, moved: false, lockedScroll: false };
     };
-    window.addEventListener("pointermove", onPointer);
+
+    const onPointerMove = (e: PointerEvent) => {
+      const [nx, ny] = toNdc(e);
+      stage?.setPointer(nx, ny);
+
+      if (drag && e.pointerId === drag.id) {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (e.pointerType !== "mouse" && !drag.moved && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          drag = null;
+          return;
+        }
+        if (!drag.moved && Math.hypot(dx, dy) > 6 && (e.pointerType === "mouse" || Math.abs(dx) >= Math.abs(dy))) {
+          drag.moved = true;
+          if (hasLanded) {
+            drag.lockedScroll = true;
+            lenis.stop();
+          }
+          stage?.beginDrag();
+          document.body.style.cursor = "grabbing";
+        }
+        if (drag.moved) {
+          stage?.dragSpin((e.clientX - drag.lastX) / Math.max(1, window.innerWidth));
+        }
+        drag.lastX = e.clientX;
+      } else if (e.pointerType === "mouse") {
+        const overCup = !isInteractiveUI(e.target) && Boolean(stage?.hitTestCup(nx, ny));
+        document.body.style.cursor = overCup ? "grab" : "";
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (drag.moved) {
+        stage?.endDrag();
+        if (drag.lockedScroll && hasLanded) lenis.start();
+      } else if (e.type === "pointerup") {
+        stage?.pokeCup();
+      }
+      drag = null;
+      document.body.style.cursor = "";
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
 
     // sections reveal as they come in
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) if (e.isIntersecting) e.target.setAttribute("data-in", "");
       },
-      { threshold: 0.3 },
+      { threshold: 0.25 },
     );
     document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
 
@@ -196,12 +294,22 @@ export default function Experience() {
       cancelAnimationFrame(loadRaf);
       timers.forEach(clearTimeout);
       io.disconnect();
-      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       window.removeEventListener("resize", update);
+      document.body.style.cursor = "";
       lenis.destroy();
       stage?.dispose();
+      stageRef.current = null;
     };
   }, []);
+
+  const chooseVariant = (v: Variant) => {
+    setVariant(v);
+    stageRef.current?.setVariant(v);
+  };
 
   const h2 = "mt-3 overflow-hidden font-display text-5xl font-extrabold leading-[0.95] tracking-[-0.04em] sm:text-7xl";
 
@@ -212,18 +320,53 @@ export default function Experience() {
 
       <canvas ref={canvasRef} aria-hidden className="fixed inset-0 h-lvh w-screen" />
 
-      <header ref={headerRef} className="fixed inset-x-0 top-0 z-30">
-        <div className="fade mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
+      <header
+        ref={headerRef}
+        className="fixed inset-x-0 top-0 z-30 border-b border-transparent transition-[background-color,border-color,backdrop-filter] duration-300 data-[scrolled]:border-line/80 data-[scrolled]:bg-white/78 data-[scrolled]:backdrop-blur-md"
+      >
+        <div className="fade mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="#top" className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight">
             <span aria-hidden className="size-5 rounded-full bg-[radial-gradient(circle,var(--deep)_0_35%,var(--cyan)_36%_62%,var(--pink)_63%)]" />
             {NAME}
           </a>
-          <span className="font-mono text-xs text-ink-2">Cream frost drinks</span>
+          <nav aria-label="Sections" className="hidden items-center gap-6 text-sm text-ink-2 sm:flex">
+            <a href="#drink" className="transition-colors hover:text-ink">
+              The drink
+            </a>
+            <a href="#frosts" className="transition-colors hover:text-ink">
+              Two frosts
+            </a>
+          </nav>
+          <span className="frost-pill rounded-full px-3 py-1 font-mono text-xs text-ink-2">Cream frost drinks</span>
         </div>
       </header>
 
+      <nav
+        ref={railRef}
+        aria-label="Scroll progress"
+        className="fixed right-5 top-1/2 z-20 -translate-y-1/2 max-md:hidden"
+      >
+        <ul className="fade flex flex-col items-center gap-2.5">
+          {SECTIONS.map((sec, i) => (
+            <li key={sec.href}>
+              <a
+                href={sec.href}
+                aria-label={sec.label}
+                className="group flex size-5 items-center justify-center rounded-full"
+              >
+                <span
+                  data-dot=""
+                  data-active={i === 0 ? "true" : "false"}
+                  className="block w-1.5 rounded-full transition-[height,background-color] duration-300 data-[active=false]:h-1.5 data-[active=true]:h-5 data-[active=false]:bg-ink/25 data-[active=true]:bg-cyan group-hover:bg-ink/60"
+                />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
       <main className="relative z-10">
-        {/* hero: the cup sits in the ice below the name */}
+        {/* hero: the cup sits in the ice crater below the name */}
         <section id="top" ref={heroRef} className="flex h-svh flex-col px-5 pt-20 sm:px-8 sm:pt-16">
           <div className="mx-auto w-full max-w-7xl">
             <h1
@@ -236,21 +379,29 @@ export default function Experience() {
                 </span>
               ))}
             </h1>
-            <div className="mt-5 flex items-start justify-between gap-6">
-              <p className="fade max-w-[26ch] text-lg leading-snug sm:text-xl" style={{ ["--d" as string]: "520ms" }}>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+              <p
+                className="fade max-w-[26ch] text-lg leading-snug sm:text-xl max-sm:rounded-2xl max-sm:border max-sm:border-line/80 max-sm:bg-white/80 max-sm:px-3.5 max-sm:py-2 max-sm:backdrop-blur-md"
+                style={{ ["--d" as string]: "520ms" }}
+              >
                 Chiffon Cake Frost and Cream Frost, served cold.
               </p>
-              <p className="fade font-mono text-xs text-ink-2 max-sm:hidden" style={{ ["--d" as string]: "700ms" }}>
+              <a
+                href="#drink"
+                className="fade frost-pill inline-flex items-center gap-2.5 rounded-full px-3.5 py-1.5 font-mono text-xs text-ink-2 transition-colors hover:text-ink"
+                style={{ ["--d" as string]: "680ms" }}
+              >
+                <span aria-hidden className="scroll-cue-line block h-3 w-px bg-cyan" />
                 Scroll
-              </p>
+              </a>
             </div>
           </div>
         </section>
 
-        {/* the cup floats to the right */}
-        <section data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-24">
+        {/* the cup floats to the right with exploded anatomy */}
+        <section id="drink" data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-20">
           <div className="mx-auto w-full max-w-7xl">
-            <div className="max-w-md rounded-3xl bg-white/80 p-6 backdrop-blur-md sm:p-8">
+            <div className="frost-card max-w-md rounded-3xl p-6 sm:p-8">
               <p className="fade font-mono text-xs text-ink-2">The drink</p>
               <h2 className={h2}>
                 <span className="rise" style={{ ["--d" as string]: "80ms" }}>
@@ -258,14 +409,19 @@ export default function Experience() {
                 </span>
               </h2>
               <dl className="mt-8 border-t border-ink/15">
-                {DETAILS.map(([k, v], i) => (
+                {DETAILS.map((row, i) => (
                   <div
-                    key={k}
-                    className="fade flex justify-between gap-6 border-b border-ink/15 py-3"
+                    key={row.key}
+                    tabIndex={0}
+                    onMouseEnter={() => stageRef.current?.setHighlight(row.key)}
+                    onMouseLeave={() => stageRef.current?.setHighlight(null)}
+                    onFocus={() => stageRef.current?.setHighlight(row.key)}
+                    onBlur={() => stageRef.current?.setHighlight(null)}
+                    className="fade -mx-2 flex justify-between gap-6 rounded-lg border-b border-ink/15 px-2 py-3 transition-colors hover:bg-frost/75 focus-visible:bg-frost/75"
                     style={{ ["--d" as string]: `${200 + i * 90}ms` }}
                   >
-                    <dt className="text-ink-2">{k}</dt>
-                    <dd className="text-right">{v}</dd>
+                    <dt className="text-ink-2">{row.label}</dt>
+                    <dd className="text-right">{row.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -273,52 +429,67 @@ export default function Experience() {
           </div>
         </section>
 
-        {/* the cup crosses to the left; the menu sits right */}
-        <section data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-24">
+        {/* the cup crosses to the left; live chiffon/cream toggle sits right */}
+        <section id="frosts" data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-20">
           <div className="mx-auto flex w-full max-w-7xl justify-end">
-            <div className="w-full max-w-md rounded-3xl bg-white/80 p-6 backdrop-blur-md sm:p-8">
-              <p className="fade font-mono text-xs text-ink-2">The menu</p>
+            <div className="frost-card w-full max-w-md rounded-3xl p-6 sm:p-8">
+              <div className="fade flex items-center justify-between gap-4 font-mono text-xs text-ink-2">
+                <span>The menu</span>
+                <span>Select to switch</span>
+              </div>
               <h2 className={h2}>
                 <span className="rise" style={{ ["--d" as string]: "80ms" }}>
                   Two frosts.
                 </span>
               </h2>
-              <ul className="mt-8 space-y-3">
-                {MENU.map((m, i) => (
-                  <li
-                    key={m.name}
-                    className="fade flex items-start gap-4 rounded-2xl bg-frost p-4"
-                    style={{ ["--d" as string]: `${200 + i * 110}ms` }}
-                  >
-                    <span aria-hidden className="mt-1 size-4 shrink-0 rounded-full" style={{ background: `var(${m.token})` }} />
-                    <span>
-                      <span className="block font-medium">{m.name}</span>
-                      <span className="mt-0.5 block text-sm text-ink-2">{m.note}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-8 space-y-3">
+                {MENU.map((m, i) => {
+                  const active = variant === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => chooseVariant(m.id)}
+                      className="fade frost-option flex w-full cursor-pointer items-start gap-4 rounded-2xl p-4 text-left"
+                      style={{ ["--d" as string]: `${200 + i * 110}ms` }}
+                    >
+                      <span
+                        aria-hidden
+                        className="mt-1 size-4 shrink-0 rounded-full transition-transform duration-300"
+                        style={{ background: `var(${m.token})`, transform: active ? "scale(1.15)" : "scale(1)" }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium text-ink">{m.name}</span>
+                        <span className="mt-0.5 block text-sm text-ink-2">{m.note}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* the cup comes back to the middle */}
-        <section data-reveal className="flex h-svh flex-col items-center px-5 pt-24 text-center sm:px-8 sm:pt-28">
-          <h2 className="overflow-hidden rounded-full bg-white/80 px-6 py-2 font-display text-5xl font-extrabold leading-[1.05] tracking-[-0.04em] backdrop-blur-md sm:px-8 sm:text-7xl">
-            <span className="rise" style={{ ["--d" as string]: "60ms" }}>
-              Order one cold.
-            </span>
-          </h2>
-        </section>
+        {/* the cup comes back to the middle above the footer */}
+        <div className="flex min-h-svh flex-col justify-between">
+          <section id="cold" data-reveal className="flex flex-1 flex-col items-center px-5 pt-22 text-center sm:px-8 sm:pt-22">
+            <h2 className="frost-pill overflow-hidden rounded-full px-6 py-2 font-display text-5xl font-extrabold leading-[1.05] tracking-[-0.04em] sm:px-8 sm:text-7xl">
+              <span className="rise" style={{ ["--d" as string]: "60ms" }}>
+                Order one cold.
+              </span>
+            </h2>
+          </section>
 
-        <footer className="relative bg-deep px-5 py-8 text-sm text-white/75 sm:px-8">
-          <div className="mx-auto flex w-full max-w-7xl justify-between gap-4">
-            <span>© 2026 {NAME}</span>
-            <a href="#top" className="hover:text-white">
-              Back to top
-            </a>
-          </div>
-        </footer>
+          <footer ref={footerRef} className="relative bg-deep px-5 py-6 text-sm text-white/75 sm:px-8">
+            <div className="mx-auto flex w-full max-w-7xl justify-between gap-4">
+              <span>© 2026 {NAME}</span>
+              <a href="#top" className="hover:text-white">
+                Back to top
+              </a>
+            </div>
+          </footer>
+        </div>
       </main>
     </>
   );

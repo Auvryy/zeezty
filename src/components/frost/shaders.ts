@@ -19,6 +19,10 @@ uniform float uTime;
 uniform vec2 uFocus;    // 0..1 of the screen
 uniform float uFocusR;  // in screen heights
 uniform float uGlow;    // 0..1, how much of the field is showing
+uniform vec2 uRippleOrigin; // 0..1 of the screen
+uniform float uRippleR;     // expanding wave radius in screen heights
+uniform float uRippleAmp;   // 0..1 wave amplitude
+uniform float uCreamMix;    // 0..1 blend toward cream frost balance
 uniform vec3 uBg;
 uniform vec3 uLight;
 uniform vec3 uCyan;
@@ -69,7 +73,12 @@ void main() {
   vec2 focus = vec2(uFocus.x * uRes.x / uRes.y, uFocus.y);
   float d = length(c - focus) / max(uFocusR, 0.0001);
   float near = exp(-d * d * 1.4);
-  float f = clamp(field * (0.12 + 0.95 * near) * uGlow, 0.0, 1.0);
+
+  vec2 ripOrigin = vec2(uRippleOrigin.x * uRes.x / uRes.y, uRippleOrigin.y);
+  float rd = length(c - ripOrigin);
+  float ring = exp(-pow((rd - uRippleR) / 0.11, 2.0)) * uRippleAmp;
+
+  float f = clamp((field * (0.12 + 0.95 * near) + ring * 0.42) * uGlow, 0.0, 1.0);
 
   float r = 0.64 * sqrt(f);
   float aa = 1.2 / uCell;
@@ -77,9 +86,10 @@ void main() {
 
   vec3 ramp = mix(uLight, uCyan, smoothstep(0.05, 0.5, f));
   ramp = mix(ramp, uDeep, smoothstep(0.62, 1.0, f));
-  // pink caught where the folds turn
+  // pink caught where the folds turn, softened when cream frost is active
   float fold = smoothstep(0.62, 0.7, w.x) * smoothstep(0.3, 0.7, f);
-  ramp = mix(ramp, uPink, fold * 0.55);
+  ramp = mix(ramp, uPink, fold * mix(0.55, 0.18, uCreamMix));
+  ramp = mix(ramp, uPink, clamp(ring * 0.65, 0.0, 1.0));
 
   vec3 col = mix(uBg, ramp, dotMask);
   gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0); // linear, like the rest of the scene
@@ -98,7 +108,7 @@ uniform vec3 uPaper;
 
 // the same curve as three.js NeutralToneMapping
 vec3 neutral(vec3 color) {
-  const float start = 0.76;
+  const float start = 0.80;
   const float desat = 0.15;
   float x = min(color.r, min(color.g, color.b));
   float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
@@ -149,9 +159,9 @@ void main() {
   c = clamp(c / 0.94, 0.0, 1.0); // the curve's white back to page white
 
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, 0.84);  // less colour
-  c = mix(c, uPaper, 0.08);   // some of the paper in everything
-  c = c * 0.93 + 0.045;       // lifted darks, soft whites: a hazy print, like Auvry
+  c = mix(vec3(l), c, 0.92);  // subtle saturation pull
+  c = mix(c, uPaper, 0.045);  // light paper wash
+  c = c * 0.965 + 0.018;      // lifted darks, soft whites without flattening highlights
 
   vec2 q = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
   c *= 1.0 - 0.06 * smoothstep(0.45, 1.1, length(q)); // soft falloff at the corners

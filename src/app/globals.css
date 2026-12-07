@@ -93,14 +93,66 @@ html.lenis body {
   filter: none;
 }
 
-/* a bar that grows from the left */
-.bar {
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 1.2s var(--ease-out-expo) var(--d, 0ms);
+/* frosted surfaces & tactile controls */
+.frost-card {
+  background: color-mix(in srgb, var(--white) 84%, var(--frost));
+  backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, var(--white));
+  box-shadow:
+    inset 0 1px 0 var(--white),
+    0 24px 48px -28px color-mix(in srgb, var(--deep) 24%, transparent);
 }
-[data-in] .bar {
-  transform: none;
+
+.frost-pill {
+  background: color-mix(in srgb, var(--white) 84%, var(--frost));
+  backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, var(--white));
+  box-shadow:
+    inset 0 1px 0 var(--white),
+    0 12px 28px -18px color-mix(in srgb, var(--deep) 22%, transparent);
+}
+
+.frost-option {
+  background: linear-gradient(var(--white), color-mix(in srgb, var(--frost) 72%, var(--white)));
+  border: 1px solid color-mix(in srgb, var(--line) 85%, var(--white));
+  box-shadow:
+    inset 0 1px 0 var(--white),
+    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+    0 6px 14px -10px color-mix(in srgb, var(--deep) 24%, transparent);
+  transition:
+    transform 0.14s var(--ease-out-expo),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.frost-option:hover {
+  transform: translateY(-1px);
+}
+.frost-option:active {
+  transform: translateY(1px);
+}
+.frost-option[aria-pressed="true"] {
+  background: var(--white);
+  border-color: color-mix(in srgb, var(--cyan) 55%, var(--white));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--cyan) 14%, transparent),
+    inset 0 1px 0 var(--white);
+}
+
+@keyframes scroll-drop {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(5px);
+    opacity: 1;
+  }
+}
+
+.scroll-cue-line {
+  animation: scroll-drop 2s ease-in-out infinite;
 }
 
 /* ---------- loader ---------- */
@@ -157,8 +209,7 @@ html.lenis body {
     animation-duration: 0ms !important;
   }
   .rise,
-  .fade,
-  .bar {
+  .fade {
     transform: none;
     opacity: 1;
     filter: none;
