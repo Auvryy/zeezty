@@ -39,6 +39,8 @@ const CRUMBS = 520;
 const FROST_GLINTS = 44;
 const MIST_PUFFS = 18;
 const CRUMB_BURST = 28;
+const TOP_SPRINKLES = 120;
+const BG_SPRINKLES = 110;
 const G = 22; // gravity, scene units per second squared
 const HOP = 3.6; // upward speed as the cup leaves the loader
 
@@ -90,6 +92,7 @@ type Ice = {
   spinVel: THREE.Vector3;
 };
 
+type Splash = { nx: number; ny: number; z: number; delay: number; arc: number; rot: THREE.Euler; spin: THREE.Vector3; phase: number; scale: number };
 type Shard = { pos: THREE.Vector3; vel: THREE.Vector3; life: number; size: number };
 type Mist = { pos: THREE.Vector3; vel: THREE.Vector3; life: number; maxLife: number; size: number; rot: number };
 type Glint = { pos: THREE.Vector3; speed: number; phase: number; size: number; front: boolean };
@@ -414,6 +417,11 @@ export class Stage {
   private cup = new THREE.Group(); // the model
   private chiffonGroup = new THREE.Group();
   private creamGroup = new THREE.Group();
+  private sprinkleColors: THREE.Color[] = [];
+  private bgSprinkles: THREE.InstancedMesh | null = null;
+  private splash: Splash[] = [];
+  private splashFrom = new THREE.Vector3();
+  private splashTmp = new THREE.Euler();
   private straw = new THREE.Group();
   private strawBase = new THREE.Vector3();
   private textures: THREE.Texture[] = [];
@@ -455,7 +463,6 @@ export class Stage {
   private variant: Variant = "cream"; // Cream Frost is the default
   private creamMix = 1;
   private highlight: HighlightPart = null;
-  private topLiftBoost = 0;
   private drinkHover = 0;
   private servedHover = 0;
   private footerLiftTarget = 0;
@@ -530,6 +537,7 @@ export class Stage {
         uRippleAmp: { value: 0 },
         uCreamMix: { value: 0 },
         uFooterMix: { value: 0 },
+        uProgress: { value: 0 },
         uFooterOrigin: { value: new THREE.Vector2(0.5, 0.45) },
         uBg: { value: rawVec(c.white) },
         uLight: { value: rawVec(c.frost) },
@@ -839,6 +847,65 @@ export class Stage {
     creamSwirl.receiveShadow = true;
     this.creamGroup.add(creamCore, creamSwirl);
 
+    // sprinkles scattered over the cream, lying flat on its surface
+    const sprinkleGeo = new THREE.CapsuleGeometry(0.016, 0.07, 3, 8);
+    const sprinkleMat = new THREE.MeshStandardMaterial({ roughness: 0.42 });
+    this.sprinkleColors = [c.pink, c.cyan, c.deep, c.white, c.pink, c.cyan].map((h) => new THREE.Color(h));
+    const topSprinkles = new THREE.InstancedMesh(sprinkleGeo, sprinkleMat, TOP_SPRINKLES);
+    const caster = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const up = new THREE.Vector3(0, 1, 0);
+    const normal = new THREE.Vector3();
+    const tangent = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    creamCore.updateMatrixWorld(true);
+    creamSwirl.updateMatrixWorld(true);
+    let placed = 0;
+    for (let tries = 0; placed < TOP_SPRINKLES && tries < TOP_SPRINKLES * 6; tries++) {
+      const a = rand() * Math.PI * 2;
+      const r = Math.sqrt(rand()) * R_TOP * 0.95;
+      caster.set(new THREE.Vector3(Math.cos(a) * r, 3, Math.sin(a) * r), down);
+      const hit = caster.intersectObjects([creamSwirl, creamCore], false)[0];
+      if (!hit || !hit.face) continue;
+      normal.copy(hit.face.normal).normalize();
+      if (normal.y < 0.15) continue; // keep to the parts that face up
+      side.set(rand() - 0.5, rand() - 0.5, rand() - 0.5);
+      tangent.crossVectors(normal, side).normalize();
+      this.dummy.position.copy(hit.point).addScaledVector(normal, 0.012);
+      this.dummy.quaternion.setFromUnitVectors(up, tangent);
+      this.dummy.scale.setScalar(0.8 + rand() * 0.45);
+      this.dummy.updateMatrix();
+      topSprinkles.setMatrixAt(placed, this.dummy.matrix);
+      topSprinkles.setColorAt(placed, this.sprinkleColors[placed % this.sprinkleColors.length]);
+      placed++;
+    }
+    topSprinkles.count = placed;
+    this.creamGroup.add(topSprinkles);
+
+    // sprinkles that splash out of the cup into the background on the way to the second section
+    this.bgSprinkles = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.03, 0.15, 3, 8), sprinkleMat, BG_SPRINKLES);
+    this.bgSprinkles.frustumCulled = false;
+    this.bgSprinkles.count = 0;
+    for (let i = 0; i < BG_SPRINKLES; i++) {
+      // spread over the whole screen, a little thinner right in the middle
+      let nx = rand() * 2 - 1;
+      const ny = rand() * 2 - 1;
+      if (Math.abs(nx) < 0.3 && rand() < 0.5) nx = Math.sign(nx || 1) * (0.3 + rand() * 0.7);
+      this.splash.push({
+        nx: nx * 1.08,
+        ny: ny * 1.08,
+        z: -1.5 - rand() * 6,
+        delay: rand(),
+        arc: 0.8 + rand() * 1.6,
+        rot: new THREE.Euler(rand() * 6, rand() * 6, rand() * 6),
+        spin: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(9),
+        phase: rand() * Math.PI * 2,
+        scale: 0.7 + rand() * 0.6,
+      });
+      this.bgSprinkles.setColorAt(i, this.sprinkleColors[i % this.sprinkleColors.length]);
+    }
+    this.scene.add(this.bgSprinkles);
+
     // the sticker, a thin band just outside the cup wall
     const y0 = 0.8; // just under the rim, so it shows above the ice
     const y1 = 1.4;
@@ -1049,6 +1116,7 @@ export class Stage {
     if (this.mistMesh) this.mistMesh.count = MIST_PUFFS;
     if (this.crumbBurstMesh) this.crumbBurstMesh.count = CRUMB_BURST;
     if (this.shadowDisc) this.shadowDisc.visible = true;
+    if (this.bgSprinkles) this.bgSprinkles.count = BG_SPRINKLES;
     const meshes: THREE.Object3D[] = [];
     this.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o);
@@ -1072,6 +1140,7 @@ export class Stage {
     if (this.mistMesh) this.mistMesh.count = 0;
     if (this.crumbBurstMesh) this.crumbBurstMesh.count = 0;
     if (this.shadowDisc) this.shadowDisc.visible = false;
+    if (this.bgSprinkles) this.bgSprinkles.count = 0;
     this.creamGroup.visible = this.variant === "cream";
     this.warming = false;
     this.render(0);
@@ -1344,7 +1413,6 @@ export class Stage {
     const py = rm ? 0 : this.pointerSmooth.y * this.settle;
 
     // hover feedback & footer clearance
-    this.topLiftBoost = rm ? 0 : damp(this.topLiftBoost, this.highlight === "topping" ? 1 : 0, 7, dt);
     this.drinkHover = rm ? 0 : damp(this.drinkHover, this.highlight === "drinks" ? 1 : 0, 7, dt);
     this.servedHover = rm ? 0 : damp(this.servedHover, this.highlight === "served" ? 1 : 0, 7, dt);
     this.footerLift = rm ? this.footerLiftTarget : damp(this.footerLift, this.footerLiftTarget, 10, dt);
@@ -1457,18 +1525,11 @@ export class Stage {
       sp.creamS += sp.vCreamS * h;
     }
 
-    // exploded inside-the-cup anatomy around Section 1
-    const explode = rm ? 0 : Math.pow(clamp01(1 - Math.abs(s - 1) / 0.55), 2) * this.settle;
-    const sLift = 0.24 * explode;
-    this.straw.position.set(
-      this.strawBase.x + Math.sin(STRAW.tilt) * sLift,
-      this.strawBase.y + Math.cos(STRAW.tilt) * sLift,
-      this.strawBase.z,
-    );
+    // the topping and the straw stay seated on the cup: nothing rises or jumps on scroll
+    this.straw.position.copy(this.strawBase);
     const rimY = TOP - 0.02;
-    const topLift = 0.22 * explode + 0.12 * this.topLiftBoost + (explode > 0.02 ? Math.sin(t * 1.6) * 0.02 * explode : 0);
-    this.chiffonGroup.position.y = rimY + topLift;
-    this.creamGroup.position.y = rimY + topLift;
+    this.chiffonGroup.position.y = rimY;
+    this.creamGroup.position.y = rimY;
 
     if (!this.warming) {
       const cs = Math.max(0.001, sp.chiffonS);
@@ -1495,20 +1556,6 @@ export class Stage {
         });
         this.crumbBurstMesh.instanceMatrix.needsUpdate = true;
         this.crumbBurstMesh.count = CRUMB_BURST;
-      } else if (explode > 0.05 && this.variant === "chiffon") {
-        this.burstCrumbs.forEach((b, i) => {
-          this.dummy.position.set(
-            b.home.x * (1 + 0.08 * explode),
-            b.home.y + topLift + Math.sin(t * 1.8 + b.phase) * 0.04 * explode,
-            b.home.z * (1 + 0.08 * explode),
-          );
-          this.dummy.rotation.set(t * 0.6 + b.phase, t * 0.4 + b.phase, b.phase);
-          this.dummy.scale.setScalar(b.scale * explode * 0.9);
-          this.dummy.updateMatrix();
-          this.crumbBurstMesh!.setMatrixAt(i, this.dummy.matrix);
-        });
-        this.crumbBurstMesh.instanceMatrix.needsUpdate = true;
-        this.crumbBurstMesh.count = CRUMB_BURST;
       } else {
         this.crumbBurstMesh.count = 0;
       }
@@ -1517,6 +1564,43 @@ export class Stage {
     this.holder.position.set(cur.x, cur.y + sp.y, 0);
     this.holder.rotation.set(cur.rx + sp.rx, cur.ry + sp.ry + (rm ? 0 : this.userSpin), cur.rz + sp.rz);
     this.holder.scale.setScalar(cur.s);
+
+    // sprinkles splash up out of the cup and fan out into the background on the way to the
+    // second section, tied to the scroll so it plays smoothly both ways, then drift slowly
+    if (this.bgSprinkles && !this.warming) {
+      const go = clamp01((s - 0.12) / 0.8) * this.settle;
+      if (go <= 0.001) {
+        this.bgSprinkles.count = 0;
+      } else {
+        this.creamGroup.getWorldPosition(this.splashFrom);
+        const tanH = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+        const shown = this.poses === TALL ? 60 : BG_SPRINKLES; // fewer on a narrow screen
+        this.splash.forEach((d, i) => {
+          if (i >= shown) return;
+          const local = rm ? 1 : clamp01((go - d.delay * 0.4) / 0.6);
+          const e = 1 - Math.pow(1 - local, 3);
+          const depth = CAM_Z - d.z;
+          const hy = depth * tanH;
+          const hx = hy * this.camera.aspect;
+          const drift = rm ? 0 : 1;
+          const homeX = d.nx * hx + Math.sin(t * 0.21 + d.phase) * 0.12 * drift;
+          const homeY = d.ny * hy + Math.cos(t * 0.17 + d.phase) * 0.1 * drift;
+          this.dummy.position.set(
+            this.splashFrom.x + (homeX - this.splashFrom.x) * e,
+            this.splashFrom.y + (homeY - this.splashFrom.y) * e + Math.sin(Math.PI * e) * d.arc,
+            this.splashFrom.z + (d.z - this.splashFrom.z) * e,
+          );
+          const tumble = rm ? 0 : (1 - e) * 2.2 + t * 0.12;
+          this.splashTmp.set(d.rot.x + d.spin.x * tumble, d.rot.y + d.spin.y * tumble, d.rot.z + d.spin.z * tumble);
+          this.dummy.rotation.copy(this.splashTmp);
+          this.dummy.scale.setScalar(local <= 0 ? 0.0001 : d.scale * (0.35 + 0.65 * e));
+          this.dummy.updateMatrix();
+          this.bgSprinkles!.setMatrixAt(i, this.dummy.matrix);
+        });
+        this.bgSprinkles.instanceMatrix.needsUpdate = true;
+        this.bgSprinkles.count = shown;
+      }
+    }
 
     // soft ground/float shadow once out of the ice
     if (this.shadowDisc && !this.warming) {
@@ -1559,6 +1643,7 @@ export class Stage {
     // the footer colour blooms from wherever the cup is on screen
     const footerMix = smoother(clamp01((s - (SECTION_COUNT - 1.6)) / 0.6));
     u.uFooterMix.value = footerMix;
+    u.uProgress.value = clamp01(s / (SECTION_COUNT - 1.4));
     this.footerTmp.setFromMatrixPosition(this.holder.matrixWorld).project(this.camera);
     u.uFooterOrigin.value.set(this.footerTmp.x * 0.5 + 0.5, this.footerTmp.y * 0.5 + 0.5);
 

@@ -25,6 +25,7 @@ uniform float uRippleAmp;   // 0..1 wave amplitude
 uniform float uCreamMix;    // 0..1 blend toward cream frost balance
 uniform float uFooterMix;   // 0..1 the liquid colour burst taking over toward the footer
 uniform vec2 uFooterOrigin; // 0..1 of the screen, where the burst blooms from (the cup)
+uniform float uProgress;    // 0..1 how far down the page: the colour builds toward the footer
 uniform vec3 uBg;
 uniform vec3 uLight;
 uniform vec3 uCyan;
@@ -71,65 +72,37 @@ vec3 liquidMarble(vec2 p, float t) {
 }
 
 void main() {
-  vec2 px = vUv * uRes;
-  const float ang = 0.3;
-  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
-  mat2 inv = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
-  vec2 q = rot * px / uCell;
-  vec2 cell = floor(q) + 0.5;
-  vec2 local = q - cell;
-  vec2 c = (inv * (cell * uCell)) / uRes.y; // cell centre, in screen heights
+  // no halftone: the page is the footer's liquid colour, pale and mostly white in the hero,
+  // gathering more colour with every section, always drifting so it is never still
+  float aspect = uRes.x / uRes.y;
+  vec2 sp = vec2(vUv.x * aspect, vUv.y);
+  vec3 marble = liquidMarble(sp * 1.2, uTime);
 
-  // folding bands: noise warped by noise, drifting slowly
-  float t = uTime * 0.035;
-  vec2 w = vec2(fbm(c * 1.1 + vec2(t, 0.0)), fbm(c * 1.1 + vec2(4.1, -t)));
-  float band = fbm(c * 1.3 + w * 1.8 + vec2(-t * 0.6, t * 0.4));
-  float field = smoothstep(0.36, 0.78, band);
+  // a little more colour around the cup, the far side stays light for the text
+  vec2 focus = vec2(uFocus.x * aspect, uFocus.y);
+  float d = length(sp - focus) / max(uFocusR, 0.0001);
+  float near = exp(-d * d * 0.9) * uGlow;
 
-  vec2 focus = vec2(uFocus.x * uRes.x / uRes.y, uFocus.y);
-  float d = length(c - focus) / max(uFocusR, 0.0001);
-  float near = exp(-d * d * 1.4);
+  // white patches that drift and shrink as the page fills with colour
+  float white = smoothstep(0.4, 0.7, fbm(sp * 1.1 + vec2(uTime * 0.012, 7.3))) * (1.0 - 0.75 * uProgress);
+  float amount = mix(0.22, 0.62, uProgress) * (0.6 + 0.55 * near) * (1.0 - white);
+  vec3 tint = mix(marble, uLight, mix(0.45, 0.15, uProgress)); // pale at first, richer later
+  vec3 page = mix(uLight, uBg, 0.35);
+  vec3 col = mix(page, tint, clamp(amount, 0.0, 1.0));
 
-  vec2 ripOrigin = vec2(uRippleOrigin.x * uRes.x / uRes.y, uRippleOrigin.y);
-  float rd = length(c - ripOrigin);
-  float ring = exp(-pow((rd - uRippleR) / 0.11, 2.0)) * uRippleAmp;
-
-  float f = clamp((field * (0.12 + 0.95 * near) + ring * 0.42) * uGlow, 0.0, 1.0);
-
-  float r = 0.64 * sqrt(f);
-  float aa = 1.2 / uCell;
-  float dotMask = (1.0 - smoothstep(r - aa, r + aa, length(local))) * step(0.025, f);
-
-  vec3 ramp = mix(uLight, uCyan, smoothstep(0.05, 0.5, f));
-  ramp = mix(ramp, uDeep, smoothstep(0.62, 1.0, f));
-  // pink caught where the folds turn, softened when cream frost is active
-  float fold = smoothstep(0.62, 0.7, w.x) * smoothstep(0.3, 0.7, f);
-  ramp = mix(ramp, uPink, fold * mix(0.55, 0.18, uCreamMix));
-  ramp = mix(ramp, uPink, clamp(ring * 0.65, 0.0, 1.0));
-
-  // the page under the dots: not plain white. A pale wash of the footer's liquid colours,
-  // drifting slowly, with clear white left in some places, so white cream stands out and the
-  // page is easier on the eyes
-  float aspectP = uRes.x / uRes.y;
-  vec2 pp = vec2(vUv.x * aspectP, vUv.y);
-  vec3 wash = liquidMarble(pp * 0.75 + vec2(3.1, 1.7), uTime * 0.35);
-  wash = mix(wash, uLight, 0.5);
-  float whiteLeft = smoothstep(0.42, 0.68, fbm(pp * 1.1 + vec2(uTime * 0.012, 7.3)));
-  vec3 page = mix(uLight, uBg, 0.35);                  // a touch of ice blue everywhere
-  page = mix(page, wash, 0.42 * (1.0 - whiteLeft));    // the colour wash, with white patches left
-  vec3 col = mix(page, ramp, dotMask);
+  // the landing shockwave: a soft ring of colour
+  vec2 ripOrigin = vec2(uRippleOrigin.x * aspect, uRippleOrigin.y);
+  float ring = exp(-pow((length(sp - ripOrigin) - uRippleR) / 0.11, 2.0)) * uRippleAmp;
+  col = mix(col, mix(uCyan, uPink, 0.35), clamp(ring * 0.35, 0.0, 1.0));
 
   // toward the footer the colour blooms out from the cup and takes the whole screen:
   // a soft, wobbly front that grows smoothly with the scroll (no spill, no table)
   if (uFooterMix > 0.001) {
-    float aspect = uRes.x / uRes.y;
-    vec2 sp = vec2(vUv.x * aspect, vUv.y);
     vec2 o = vec2(uFooterOrigin.x * aspect, uFooterOrigin.y);
     float edge = (fbm(sp * 2.6 + vec2(uTime * 0.06, -uTime * 0.04)) - 0.5) * 0.35;
     float reach = pow(uFooterMix, 0.85) * length(vec2(aspect, 1.0)) * 1.25;
     float inside = 1.0 - smoothstep(reach - 0.22, reach + 0.02, length(sp - o) + edge);
     float mask = max(inside * smoothstep(0.0, 0.12, uFooterMix), smoothstep(0.82, 1.0, uFooterMix));
-    vec3 marble = liquidMarble(sp * 1.2, uTime);
     // calmer, deeper under the headline and the footer links so white text reads
     float calm = exp(-pow(length((vUv - vec2(0.5, 0.78)) * vec2(1.0, 2.2)), 2.0) * 3.0) * 0.4 + smoothstep(0.2, 0.0, vUv.y) * 0.45;
     marble = mix(marble, uDeep, calm);
