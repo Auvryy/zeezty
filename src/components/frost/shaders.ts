@@ -23,6 +23,8 @@ uniform vec2 uRippleOrigin; // 0..1 of the screen
 uniform float uRippleR;     // expanding wave radius in screen heights
 uniform float uRippleAmp;   // 0..1 wave amplitude
 uniform float uCreamMix;    // 0..1 blend toward cream frost balance
+uniform float uFooterMix;   // 0..1 the liquid colour burst taking over toward the footer
+uniform vec2 uFooterOrigin; // 0..1 of the screen, where the burst blooms from (the cup)
 uniform vec3 uBg;
 uniform vec3 uLight;
 uniform vec3 uCyan;
@@ -52,6 +54,20 @@ float fbm(vec2 p) {
     a *= 0.5;
   }
   return v;
+}
+
+// flowing cream-and-syrup marble for the footer: noise warped by noise
+vec3 liquidMarble(vec2 p, float t) {
+  vec2 q = vec2(fbm(p * 1.45 + vec2(t * 0.12, -t * 0.08)), fbm(p * 1.45 + vec2(5.2 - t * 0.07, 1.3 + t * 0.10)));
+  vec2 r = vec2(fbm(p * 1.9 + 2.4 * q + vec2(1.7, 9.2) + t * 0.09), fbm(p * 1.9 + 2.4 * q + vec2(8.3, 2.8) - t * 0.06));
+  float f = fbm(p * 1.65 + 2.1 * r);
+  float ribbon = smoothstep(0.42, 0.72, sin((p.x * 1.8 + r.y * 4.5 + q.x * 2.8) * 1.6) * 0.5 + 0.5);
+  vec3 col = mix(uDeep, uCyan, smoothstep(0.18, 0.74, smoothstep(0.24, 0.78, f)));
+  vec3 pinkRich = mix(uPink, mix(uPink, uLight, 0.48), uCreamMix * 0.65);
+  col = mix(col, pinkRich, ribbon * mix(0.82, 0.34, uCreamMix));
+  col = mix(col, uLight, smoothstep(0.32, 0.82, r.x) * mix(0.45, 0.72, uCreamMix));
+  col = mix(col, uBg, smoothstep(0.68, 0.94, f * 0.6 + r.y * 0.45) * 0.5);
+  return col;
 }
 
 void main() {
@@ -92,13 +108,29 @@ void main() {
   ramp = mix(ramp, uPink, clamp(ring * 0.65, 0.0, 1.0));
 
   vec3 col = mix(uBg, ramp, dotMask);
+
+  // toward the footer the colour blooms out from the cup and takes the whole screen:
+  // a soft, wobbly front that grows smoothly with the scroll (no spill, no table)
+  if (uFooterMix > 0.001) {
+    float aspect = uRes.x / uRes.y;
+    vec2 sp = vec2(vUv.x * aspect, vUv.y);
+    vec2 o = vec2(uFooterOrigin.x * aspect, uFooterOrigin.y);
+    float edge = (fbm(sp * 2.6 + vec2(uTime * 0.06, -uTime * 0.04)) - 0.5) * 0.35;
+    float reach = pow(uFooterMix, 0.85) * length(vec2(aspect, 1.0)) * 1.25;
+    float inside = 1.0 - smoothstep(reach - 0.22, reach + 0.02, length(sp - o) + edge);
+    float mask = max(inside * smoothstep(0.0, 0.12, uFooterMix), smoothstep(0.82, 1.0, uFooterMix));
+    vec3 marble = liquidMarble(sp * 1.2, uTime);
+    // calmer, deeper under the headline and the footer links so white text reads
+    float calm = exp(-pow(length((vUv - vec2(0.5, 0.78)) * vec2(1.0, 2.2)), 2.0) * 3.0) * 0.4 + smoothstep(0.2, 0.0, vUv.y) * 0.45;
+    marble = mix(marble, uDeep, calm);
+    col = mix(col, marble, mask);
+  }
   gl_FragColor = vec4(pow(col, vec3(2.2)), 1.0); // linear, like the rest of the scene
 }
 `;
 
-// The last pass, on screen: tone mapping, then a matte finish. A little less
-// contrast and colour, nothing quite black or white, a touch of the paper colour
-// in everything, and a fine grain that moves at film speed.
+// The last pass, on screen: tone mapping and edge smoothing. No matte finish:
+// colours and whites come through clean.
 export const matteFrag = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tScene;
@@ -157,17 +189,6 @@ vec3 smoothEdges(vec2 uv) {
 void main() {
   vec3 c = toScreen(clamp(neutral(smoothEdges(vUv)), 0.0, 1.0));
   c = clamp(c / 0.94, 0.0, 1.0); // the curve's white back to page white
-
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, 0.92);  // subtle saturation pull
-  c = mix(c, uPaper, 0.045);  // light paper wash
-  c = c * 0.965 + 0.018;      // lifted darks, soft whites without flattening highlights
-
-  vec2 q = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  c *= 1.0 - 0.06 * smoothstep(0.45, 1.1, length(q)); // soft falloff at the corners
-
-  float grain = hash(floor(gl_FragCoord.xy) + floor(uTime * 24.0) * 37.0) - 0.5;
-  c += grain * 0.026;
   gl_FragColor = vec4(c, 1.0);
 }
 `;

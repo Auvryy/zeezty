@@ -377,3 +377,11 @@ html.lenis body {
     margin: 0;
   }
 }
+
+/* over the footer colour: the header pill turns to clear glass with white text */
+[data-on-color] .frost-pill {
+  background: color-mix(in srgb, var(--white) 14%, transparent);
+  border-color: color-mix(in srgb, var(--white) 35%, transparent);
+  box-shadow: none;
+  color: var(--white);
+}

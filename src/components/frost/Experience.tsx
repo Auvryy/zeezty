@@ -98,6 +98,7 @@ export default function Experience() {
   const headerRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+  const coldRef = useRef<HTMLElement>(null);
   const [phase, setPhase] = useState<Phase>("load");
   const [variant, setVariant] = useState<Variant>("chiffon");
 
@@ -194,8 +195,18 @@ export default function Experience() {
       stage?.setRunning(s < SECTION_COUNT + 0.6);
 
       if (headerRef.current) {
-        if (s > 0.35) headerRef.current.setAttribute("data-scrolled", "");
-        else headerRef.current.removeAttribute("data-scrolled");
+        // the white closing text only shows once the colour is behind it
+        if (coldRef.current) {
+          const c = Math.min(1, Math.max(0, (s - (SECTION_COUNT - 1.45)) / 0.3));
+          coldRef.current.style.opacity = String(c);
+        }
+        // over the footer colour the header and the rail turn white
+        const onColor = s > SECTION_COUNT - 1.3;
+        for (const el of [headerRef.current, railRef.current]) {
+          if (!el) continue;
+          if (onColor) el.setAttribute("data-on-color", "");
+          else el.removeAttribute("data-on-color");
+        }
       }
 
       if (footerRef.current) {
@@ -322,29 +333,34 @@ export default function Experience() {
 
       <header
         ref={headerRef}
-        className="fixed inset-x-0 top-0 z-30 border-b border-transparent transition-[background-color,border-color,backdrop-filter] duration-300 data-[scrolled]:border-line/80 data-[scrolled]:bg-white/78 data-[scrolled]:backdrop-blur-md"
+        className="group/hdr fixed inset-x-0 top-0 z-30 bg-transparent transition-colors duration-300 data-[on-color]:text-white"
       >
         <div className="fade mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="#top" className="flex items-center gap-2 font-display text-lg font-extrabold tracking-tight">
             <span aria-hidden className="size-5 rounded-full bg-[radial-gradient(circle,var(--deep)_0_35%,var(--cyan)_36%_62%,var(--pink)_63%)]" />
             {NAME}
           </a>
-          <nav aria-label="Sections" className="hidden items-center gap-6 text-sm text-ink-2 sm:flex">
-            <a href="#drink" className="transition-colors hover:text-ink">
+          <nav
+            aria-label="Sections"
+            className="hidden items-center gap-6 text-sm text-ink-2 transition-colors group-data-[on-color]/hdr:text-white/85 sm:flex"
+          >
+            <a href="#drink" className="transition-colors hover:text-ink group-data-[on-color]/hdr:hover:text-white">
               The drink
             </a>
-            <a href="#frosts" className="transition-colors hover:text-ink">
+            <a href="#frosts" className="transition-colors hover:text-ink group-data-[on-color]/hdr:hover:text-white">
               Two frosts
             </a>
           </nav>
-          <span className="frost-pill rounded-full px-3 py-1 font-mono text-xs text-ink-2">Cream frost drinks</span>
+          <span className="frost-pill rounded-full px-3 py-1 font-mono text-xs text-ink-2 transition-colors">
+            Cream frost drinks
+          </span>
         </div>
       </header>
 
       <nav
         ref={railRef}
         aria-label="Scroll progress"
-        className="fixed right-5 top-1/2 z-20 -translate-y-1/2 max-md:hidden"
+        className="group/rail fixed right-5 top-1/2 z-20 -translate-y-1/2 max-md:hidden"
       >
         <ul className="fade flex flex-col items-center gap-2.5">
           {SECTIONS.map((sec, i) => (
@@ -357,7 +373,7 @@ export default function Experience() {
                 <span
                   data-dot=""
                   data-active={i === 0 ? "true" : "false"}
-                  className="block w-1.5 rounded-full transition-[height,background-color] duration-300 data-[active=false]:h-1.5 data-[active=true]:h-5 data-[active=false]:bg-ink/25 data-[active=true]:bg-cyan group-hover:bg-ink/60"
+                  className="block w-1.5 rounded-full transition-[height,background-color] duration-300 data-[active=false]:h-1.5 data-[active=true]:h-5 data-[active=false]:bg-ink/25 data-[active=true]:bg-cyan group-hover:bg-ink/60 group-data-[on-color]/rail:data-[active=false]:bg-white/45 group-data-[on-color]/rail:data-[active=true]:bg-white"
                 />
               </a>
             </li>
@@ -379,7 +395,7 @@ export default function Experience() {
                 </span>
               ))}
             </h1>
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="mt-5 flex flex-col items-start gap-4 sm:mt-8">
               <p
                 className="fade max-w-[26ch] text-lg leading-snug sm:text-xl max-sm:rounded-2xl max-sm:border max-sm:border-line/80 max-sm:bg-white/80 max-sm:px-3.5 max-sm:py-2 max-sm:backdrop-blur-md"
                 style={{ ["--d" as string]: "520ms" }}
@@ -471,17 +487,18 @@ export default function Experience() {
           </div>
         </section>
 
-        {/* the cup comes back to the middle above the footer */}
-        <div className="flex min-h-svh flex-col justify-between">
-          <section id="cold" data-reveal className="flex flex-1 flex-col items-center px-5 pt-22 text-center sm:px-8 sm:pt-22">
-            <h2 className="frost-pill overflow-hidden rounded-full px-6 py-2 font-display text-5xl font-extrabold leading-[1.05] tracking-[-0.04em] sm:px-8 sm:text-7xl">
+        {/* the cup comes back to the middle, still turning, as the colour blooms out into the footer */}
+        <div className="flex min-h-svh flex-col justify-between text-white">
+          <section id="cold" ref={coldRef} data-reveal className="flex flex-1 flex-col items-center px-5 pt-22 text-center sm:px-8 sm:pt-22">
+            <p className="fade font-mono text-xs text-white/80">Served cold</p>
+            <h2 className="mt-3 overflow-hidden font-display text-5xl font-extrabold leading-[1.05] tracking-[-0.04em] text-white [text-shadow:0_2px_24px_rgb(11_61_145/0.35)] sm:text-7xl">
               <span className="rise" style={{ ["--d" as string]: "60ms" }}>
                 Order one cold.
               </span>
             </h2>
           </section>
 
-          <footer ref={footerRef} className="relative bg-deep px-5 py-6 text-sm text-white/75 sm:px-8">
+          <footer ref={footerRef} className="relative border-t border-white/25 px-5 py-6 text-sm text-white/85 sm:px-8">
             <div className="mx-auto flex w-full max-w-7xl justify-between gap-4">
               <span>© 2026 {NAME}</span>
               <a href="#top" className="hover:text-white">

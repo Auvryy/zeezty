@@ -11,7 +11,8 @@ import { condensationMaps, iceGeometry, iceMaps, mistTexture, shadowTexture, stu
 type Pose = { x: number; y: number; rx: number; ry: number; rz: number; s: number; focus: [number, number]; focusR: number };
 
 const WIDE: Pose[] = [
-  { x: 0.48, y: -0.26, rx: 0.10, ry: -0.22, rz: -0.04, s: 1.40, focus: [0.73, 0.44], focusR: 0.58 },
+  // hero: big and tipped well over, filling the lower right, buried in a tilted bed of ice
+  { x: 0.16, y: -0.18, rx: 0.18, ry: -0.18, rz: -0.72, s: 1.74, focus: [0.60, 0.36], focusR: 0.68 },
   { x: 0.44, y: -0.26, rx: 0.14, ry: 0.24, rz: 0.06, s: 1.18, focus: [0.72, 0.48], focusR: 0.55 },
   { x: -0.44, y: -0.24, rx: 0.12, ry: Math.PI * 2 - 0.24, rz: -0.07, s: 1.18, focus: [0.28, 0.46], focusR: 0.55 },
   { x: 0, y: -0.26, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 1.04, focus: [0.5, 0.45], focusR: 0.68 },
@@ -19,7 +20,7 @@ const WIDE: Pose[] = [
 
 // tall screens: text sits on top, the cup below it
 const TALL: Pose[] = [
-  { x: 0.02, y: -0.44, rx: 0.10, ry: -0.18, rz: -0.04, s: 0.94, focus: [0.52, 0.32], focusR: 0.44 },
+  { x: -0.02, y: -0.3, rx: 0.16, ry: -0.16, rz: -0.38, s: 1.16, focus: [0.54, 0.34], focusR: 0.52 },
   { x: 0.02, y: -0.60, rx: 0.14, ry: 0.18, rz: 0.05, s: 0.72, focus: [0.52, 0.28], focusR: 0.42 },
   { x: -0.02, y: -0.60, rx: 0.12, ry: Math.PI * 2 - 0.18, rz: -0.06, s: 0.72, focus: [0.48, 0.28], focusR: 0.42 },
   { x: 0, y: -0.24, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 0.80, focus: [0.5, 0.38], focusR: 0.50 },
@@ -31,7 +32,7 @@ const CAM_Z = 10;
 const FOV = 34;
 const HALF_H = CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
-const ICE = 56; // a pool: the heap uses as many as the screen needs
+const ICE = 80; // a pool: the heap uses as many as the screen needs
 const SHARDS = 44;
 const CRUMBS = 520;
 const FROST_GLINTS = 44;
@@ -460,6 +461,8 @@ export class Stage {
   private footerLift = 0;
   private dragging = false;
   private userSpin = 0;
+  private idleSpin = 0; // the slow turn beside the cards; unwinds back to the sticker in the hero
+  private footerTmp = new THREE.Vector3();
   private userSpinVel = 0;
   private dragIdle = 0;
   private burstLife = 0;
@@ -498,7 +501,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // the refraction pass (ice, the clear cup) is the heaviest: render what it sees at half size
     this.renderer.transmissionResolutionScale = 0.4;
 
@@ -523,6 +526,8 @@ export class Stage {
         uRippleR: { value: 0 },
         uRippleAmp: { value: 0 },
         uCreamMix: { value: 0 },
+        uFooterMix: { value: 0 },
+        uFooterOrigin: { value: new THREE.Vector2(0.5, 0.45) },
         uBg: { value: rawVec(c.white) },
         uLight: { value: rawVec(c.frost) },
         uCyan: { value: rawVec(c.cyan) },
@@ -937,20 +942,29 @@ export class Stage {
    * on either side and a dipped foreground collar so the cup's lower third sits
    * nestled without hiding the sticker.
    */
+  /**
+   * The ice bed along the bottom of the view, shaped around the tipped hero cup:
+   * higher banks hug its base, the front rows cover its lower part, the sticker
+   * stays clear, and on wide screens the bed rises a little toward the left.
+   */
   private layIce() {
     const hero = this.poses[0];
     const cs = CUP_SCALE * hero.s;
     const cupX = hero.x * this.halfW;
-    const bottom = hero.y * HALF_H + (BOTTOM - PIVOT) * cs;
-    const shoulderCover = bottom + H * cs * 0.44;
+    // where the tipped cup's lower half sits
+    const baseOffset = (BOTTOM - PIVOT) * cs * 0.65;
+    const cupBaseX = cupX - Math.sin(hero.rz) * baseOffset;
+    const bottom = hero.y * HALF_H + Math.cos(hero.rz) * (BOTTOM - PIVOT) * cs;
+    const shoulderCover = bottom + H * cs * 0.34;
     const cupR = R_TOP * cs;
     const fit = this.halfW < HALF_H * 0.85 ? 0.6 : 1; // smaller cubes on narrow screens
-    const low = -HALF_H + 0.48 * fit;
-    const reach = cupR * 2.25 + 0.8 * fit;
+    const low = -HALF_H + 0.4 * fit;
+    const reach = cupR * 2.15 + 0.85 * fit;
     const top = (x: number, z: number) => {
-      const dx = x - cupX;
-      const bank = low + (shoulderCover - low) * Math.exp(-((dx / reach) ** 2));
-      const dip = z > 0.8 ? 0.24 * H * cs * Math.exp(-((dx / (cupR * 1.05)) ** 2)) : 0;
+      const dx = x - cupBaseX;
+      const slope = fit === 1 ? Math.min(1.0, Math.max(0, -dx - reach * 0.5) * 0.22) : 0;
+      const bank = low + slope + (shoulderCover - low) * Math.exp(-((dx / reach) ** 2));
+      const dip = z > 0.8 ? 0.22 * H * cs * Math.exp(-((dx / (cupR * 1.15)) ** 2)) : 0;
       return bank - dip;
     };
     type Row = { z: number; dy: number; gap: number; size: number; clear?: boolean; fill?: boolean };
@@ -971,7 +985,7 @@ export class Stage {
       for (let k = 0; k < n && i < this.ice.length; k++) {
         const x = -span + k * step + (r % 2 ? step / 2 : 0) + (rand() - 0.5) * 0.16 * fit;
         const jitter = (rand() - 0.5) * 0.14 * fit;
-        const dx = x - cupX;
+        const dx = x - cupBaseX;
         if (row.clear && Math.abs(dx) < cupR + 0.42 * fit) continue;
         if (row.fill && Math.abs(dx) > reach) continue;
         const c = this.ice[i++];
@@ -1347,13 +1361,18 @@ export class Stage {
     const p = this.pose(s);
     const inIce = 1 - clamp01(s * 1.4); // 1 while sitting in the ice
 
+    // beside each card the cup keeps turning slowly; back in the hero it settles on its sticker
+    const spinMix = rm ? 0 : smoother(clamp01((s - 0.45) / 0.4)) * this.settle;
+    if (spinMix > 0.02) this.idleSpin += dt * 0.55 * spinMix;
+    else this.idleSpin = damp(this.idleSpin, Math.round(this.idleSpin / (Math.PI * 2)) * Math.PI * 2, 3, dt);
+
     // target pose from scroll, with a gentle bounded float once out of the ice
     const float = rm ? 0 : (1 - inIce) * this.settle;
     const target = {
       x: p.x * this.halfW,
       y: p.y * HALF_H + Math.sin(t * 0.9) * 0.08 * float + this.footerLift,
       rx: p.rx + py * 0.1 + Math.sin(t * 0.6) * 0.03 * float + this.drinkHover * 0.06,
-      ry: p.ry + px * 0.35 + (rm ? 0 : Math.sin(t * 0.55) * 0.14 * float) - this.drinkHover * 0.08,
+      ry: p.ry + this.idleSpin + px * 0.35 + (rm ? 0 : Math.sin(t * 0.55) * 0.14 * float) - this.drinkHover * 0.08,
       rz: p.rz + this.lean * (1 - inIce * 0.8) + Math.sin(t * 0.7) * 0.025 * float,
       s: p.s,
     };
@@ -1519,6 +1538,11 @@ export class Stage {
     u.uRippleR.value = this.ripple.r;
     u.uRippleAmp.value = this.ripple.amp;
     u.uCreamMix.value = this.creamMix;
+    // the footer colour blooms from wherever the cup is on screen
+    const footerMix = smoother(clamp01((s - (SECTION_COUNT - 1.6)) / 0.6));
+    u.uFooterMix.value = footerMix;
+    this.footerTmp.setFromMatrixPosition(this.holder.matrixWorld).project(this.camera);
+    u.uFooterOrigin.value.set(this.footerTmp.x * 0.5 + 0.5, this.footerTmp.y * 0.5 + 0.5);
 
     // ice: sinks away as the cup lifts out, returns as subtle floating flank cubes at Finale
     const halo = smoother(clamp01((s - 2.25) / 0.55));
