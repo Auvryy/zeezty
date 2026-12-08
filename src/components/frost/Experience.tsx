@@ -22,8 +22,8 @@ const DETAILS: { key: Exclude<HighlightPart, null>; label: string; value: string
 ];
 
 const MENU: { id: Variant; name: string; note: string; token: string }[] = [
-  { id: "chiffon", name: "Chiffon Cake Frost", note: "Cream frost under a heap of chiffon cake crumbs.", token: "--pink" },
   { id: "cream", name: "Cream Frost", note: "Cream blended with ice.", token: "--cyan" },
+  { id: "chiffon", name: "Chiffon Cake Frost", note: "Cream frost under a heap of chiffon cake crumbs.", token: "--pink" },
 ];
 
 const SECTIONS = [
@@ -100,7 +100,7 @@ export default function Experience() {
   const footerRef = useRef<HTMLElement>(null);
   const coldRef = useRef<HTMLElement>(null);
   const [phase, setPhase] = useState<Phase>("load");
-  const [variant, setVariant] = useState<Variant>("chiffon");
+  const [variant, setVariant] = useState<Variant>("cream");
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -229,7 +229,7 @@ export default function Experience() {
     type DragState = { id: number; startX: number; startY: number; lastX: number; moved: boolean; lockedScroll: boolean };
     let drag: DragState | null = null;
     const isInteractiveUI = (targetEl: EventTarget | null) =>
-      targetEl instanceof Element && Boolean(targetEl.closest("a, button, header, footer, .frost-card, .frost-pill"));
+      targetEl instanceof Element && Boolean(targetEl.closest("a, button, header, footer, .copy-block, .frost-pill"));
 
     const toNdc = (e: PointerEvent): [number, number] => [
       (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1,
@@ -397,7 +397,7 @@ export default function Experience() {
             </h1>
             <div className="mt-5 flex flex-col items-start gap-4 sm:mt-8">
               <p
-                className="fade max-w-[26ch] text-lg leading-snug sm:text-xl max-sm:rounded-2xl max-sm:border max-sm:border-line/80 max-sm:bg-white/80 max-sm:px-3.5 max-sm:py-2 max-sm:backdrop-blur-md"
+                className="fade max-w-[26ch] text-lg leading-snug sm:text-xl"
                 style={{ ["--d" as string]: "520ms" }}
               >
                 Chiffon Cake Frost and Cream Frost, served cold.
@@ -417,7 +417,7 @@ export default function Experience() {
         {/* the cup floats to the right with exploded anatomy */}
         <section id="drink" data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-20">
           <div className="mx-auto w-full max-w-7xl">
-            <div className="frost-card max-w-md rounded-3xl p-6 sm:p-8">
+            <div className="copy-block max-w-md">
               <p className="fade font-mono text-xs text-ink-2">The drink</p>
               <h2 className={h2}>
                 <span className="rise" style={{ ["--d" as string]: "80ms" }}>
@@ -433,7 +433,7 @@ export default function Experience() {
                     onMouseLeave={() => stageRef.current?.setHighlight(null)}
                     onFocus={() => stageRef.current?.setHighlight(row.key)}
                     onBlur={() => stageRef.current?.setHighlight(null)}
-                    className="fade -mx-2 flex justify-between gap-6 rounded-lg border-b border-ink/15 px-2 py-3 transition-colors hover:bg-frost/75 focus-visible:bg-frost/75"
+                    className="fade flex justify-between gap-6 border-b border-ink/15 py-3 outline-none transition-colors hover:border-cyan focus-visible:border-cyan"
                     style={{ ["--d" as string]: `${200 + i * 90}ms` }}
                   >
                     <dt className="text-ink-2">{row.label}</dt>
@@ -448,7 +448,7 @@ export default function Experience() {
         {/* the cup crosses to the left; live chiffon/cream toggle sits right */}
         <section id="frosts" data-reveal className="flex h-svh items-center px-5 sm:px-8 max-md:items-start max-md:pt-20">
           <div className="mx-auto flex w-full max-w-7xl justify-end">
-            <div className="frost-card w-full max-w-md rounded-3xl p-6 sm:p-8">
+            <div className="copy-block w-full max-w-md">
               <div className="fade flex items-center justify-between gap-4 font-mono text-xs text-ink-2">
                 <span>The menu</span>
                 <span>Select to switch</span>
@@ -467,7 +467,7 @@ export default function Experience() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => chooseVariant(m.id)}
-                      className="fade frost-option flex w-full cursor-pointer items-start gap-4 rounded-2xl p-4 text-left"
+                      className="fade frost-option flex w-full cursor-pointer items-start gap-4 rounded-xl px-2 py-3.5 text-left"
                       style={{ ["--d" as string]: `${200 + i * 110}ms` }}
                     >
                       <span

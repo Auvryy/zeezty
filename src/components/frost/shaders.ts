@@ -107,7 +107,17 @@ void main() {
   ramp = mix(ramp, uPink, fold * mix(0.55, 0.18, uCreamMix));
   ramp = mix(ramp, uPink, clamp(ring * 0.65, 0.0, 1.0));
 
-  vec3 col = mix(uBg, ramp, dotMask);
+  // the page under the dots: not plain white. A pale wash of the footer's liquid colours,
+  // drifting slowly, with clear white left in some places, so white cream stands out and the
+  // page is easier on the eyes
+  float aspectP = uRes.x / uRes.y;
+  vec2 pp = vec2(vUv.x * aspectP, vUv.y);
+  vec3 wash = liquidMarble(pp * 0.75 + vec2(3.1, 1.7), uTime * 0.35);
+  wash = mix(wash, uLight, 0.5);
+  float whiteLeft = smoothstep(0.42, 0.68, fbm(pp * 1.1 + vec2(uTime * 0.012, 7.3)));
+  vec3 page = mix(uLight, uBg, 0.35);                  // a touch of ice blue everywhere
+  page = mix(page, wash, 0.42 * (1.0 - whiteLeft));    // the colour wash, with white patches left
+  vec3 col = mix(page, ramp, dotMask);
 
   // toward the footer the colour blooms out from the cup and takes the whole screen:
   // a soft, wobbly front that grows smoothly with the scroll (no spill, no table)

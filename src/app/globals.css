@@ -112,31 +112,31 @@ html.lenis body {
     0 12px 28px -18px color-mix(in srgb, var(--deep) 22%, transparent);
 }
 
+/* copy that sits straight on the background, no box: a soft page-coloured halo keeps it readable */
+.copy-block {
+  text-shadow:
+    0 0 18px color-mix(in srgb, var(--white) 90%, transparent),
+    0 0 4px color-mix(in srgb, var(--white) 80%, transparent);
+}
+
+/* menu choices are rows, not boxes: a hairline under each, the chosen one marked */
 .frost-option {
-  background: linear-gradient(var(--white), color-mix(in srgb, var(--frost) 72%, var(--white)));
-  border: 1px solid color-mix(in srgb, var(--line) 85%, var(--white));
-  box-shadow:
-    inset 0 1px 0 var(--white),
-    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
-    0 6px 14px -10px color-mix(in srgb, var(--deep) 24%, transparent);
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  border-radius: 0;
   transition:
     transform 0.14s var(--ease-out-expo),
-    box-shadow 0.2s ease,
     border-color 0.2s ease,
-    background-color 0.2s ease;
+    opacity 0.2s ease;
+  opacity: 0.62;
 }
 .frost-option:hover {
-  transform: translateY(-1px);
-}
-.frost-option:active {
-  transform: translateY(1px);
+  opacity: 0.9;
+  transform: translateX(3px);
 }
 .frost-option[aria-pressed="true"] {
-  background: var(--white);
-  border-color: color-mix(in srgb, var(--cyan) 55%, var(--white));
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--cyan) 14%, transparent),
-    inset 0 1px 0 var(--white);
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--cyan) 70%, transparent);
 }
 
 @keyframes scroll-drop {

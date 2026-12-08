@@ -13,16 +13,17 @@ type Pose = { x: number; y: number; rx: number; ry: number; rz: number; s: numbe
 const WIDE: Pose[] = [
   // hero: big and tipped well over, filling the lower right, buried in a tilted bed of ice
   { x: 0.16, y: -0.18, rx: 0.18, ry: -0.18, rz: -0.72, s: 1.74, focus: [0.60, 0.36], focusR: 0.68 },
-  { x: 0.44, y: -0.26, rx: 0.14, ry: 0.24, rz: 0.06, s: 1.18, focus: [0.72, 0.48], focusR: 0.55 },
-  { x: -0.44, y: -0.24, rx: 0.12, ry: Math.PI * 2 - 0.24, rz: -0.07, s: 1.18, focus: [0.28, 0.46], focusR: 0.55 },
+  // beside the cards the sticker faces the camera (the cup is off to one side, so it turns toward the middle)
+  { x: 0.44, y: -0.26, rx: 0.14, ry: -0.24, rz: 0.06, s: 1.18, focus: [0.72, 0.48], focusR: 0.55 },
+  { x: -0.44, y: -0.24, rx: 0.12, ry: Math.PI * 2 + 0.24, rz: -0.07, s: 1.18, focus: [0.28, 0.46], focusR: 0.55 },
   { x: 0, y: -0.26, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 1.04, focus: [0.5, 0.45], focusR: 0.68 },
 ];
 
 // tall screens: text sits on top, the cup below it
 const TALL: Pose[] = [
   { x: -0.02, y: -0.3, rx: 0.16, ry: -0.16, rz: -0.38, s: 1.16, focus: [0.54, 0.34], focusR: 0.52 },
-  { x: 0.02, y: -0.60, rx: 0.14, ry: 0.18, rz: 0.05, s: 0.72, focus: [0.52, 0.28], focusR: 0.42 },
-  { x: -0.02, y: -0.60, rx: 0.12, ry: Math.PI * 2 - 0.18, rz: -0.06, s: 0.72, focus: [0.48, 0.28], focusR: 0.42 },
+  { x: 0.02, y: -0.60, rx: 0.14, ry: 0, rz: 0.05, s: 0.72, focus: [0.52, 0.28], focusR: 0.42 },
+  { x: -0.02, y: -0.60, rx: 0.12, ry: Math.PI * 2, rz: -0.06, s: 0.72, focus: [0.48, 0.28], focusR: 0.42 },
   { x: 0, y: -0.24, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 0.80, focus: [0.5, 0.38], focusR: 0.50 },
 ];
 
@@ -451,8 +452,8 @@ export class Stage {
   private cssH = 1;
 
   // interactive controls & scroll state
-  private variant: Variant = "chiffon";
-  private creamMix = 0;
+  private variant: Variant = "cream"; // Cream Frost is the default
+  private creamMix = 1;
   private highlight: HighlightPart = null;
   private topLiftBoost = 0;
   private drinkHover = 0;
@@ -461,7 +462,9 @@ export class Stage {
   private footerLift = 0;
   private dragging = false;
   private userSpin = 0;
-  private idleSpin = 0; // the slow turn beside the cards; unwinds back to the sticker in the hero
+  private idleSpin = 0; // the turn beside the cards; unwinds back to the sticker in the hero
+  private spinClock = 0;
+  private spinBase = 0;
   private footerTmp = new THREE.Vector3();
   private userSpinVel = 0;
   private dragIdle = 0;
@@ -487,9 +490,9 @@ export class Stage {
     vry: 0,
     rz: 0,
     vrz: 0,
-    chiffonS: 1,
+    chiffonS: 0,
     vChiffonS: 0,
-    creamS: 0,
+    creamS: 1,
     vCreamS: 0,
   };
 
@@ -1363,8 +1366,23 @@ export class Stage {
 
     // beside each card the cup keeps turning slowly; back in the hero it settles on its sticker
     const spinMix = rm ? 0 : smoother(clamp01((s - 0.45) / 0.4)) * this.settle;
-    if (spinMix > 0.02) this.idleSpin += dt * 0.55 * spinMix;
-    else this.idleSpin = damp(this.idleSpin, Math.round(this.idleSpin / (Math.PI * 2)) * Math.PI * 2, 3, dt);
+    if (spinMix > 0.02) {
+      // magnetic: the name keeps facing us. The cup sways gently around the front, then every
+      // 10 s makes one smooth full turn and lands facing us again
+      this.spinClock += dt * spinMix;
+      const SWAY = 7.5;
+      const CYCLE = 10;
+      const k = Math.floor(this.spinClock / CYCLE);
+      const local = this.spinClock - k * CYCLE;
+      const turn = local < SWAY ? 0.55 * Math.sin((Math.PI * 2 * local) / SWAY) : Math.PI * 2 * smoother((local - SWAY) / (CYCLE - SWAY));
+      this.idleSpin = this.spinBase + k * Math.PI * 2 + turn;
+    }
+    else {
+      // back in the hero: settle on the sticker, and restart the sway from the front next time
+      this.idleSpin = damp(this.idleSpin, Math.round(this.idleSpin / (Math.PI * 2)) * Math.PI * 2, 3, dt);
+      this.spinBase = Math.round(this.idleSpin / (Math.PI * 2)) * Math.PI * 2;
+      this.spinClock = 0;
+    }
 
     // target pose from scroll, with a gentle bounded float once out of the ice
     const float = rm ? 0 : (1 - inIce) * this.settle;
