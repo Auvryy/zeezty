@@ -25,6 +25,8 @@ uniform float uRippleAmp;   // 0..1 wave amplitude
 uniform float uCreamMix;    // 0..1 blend toward cream frost balance
 uniform float uFooterMix;   // 0..1 the liquid colour burst taking over toward the footer
 uniform vec2 uFooterOrigin; // 0..1 of the screen, where the burst blooms from (the cup)
+uniform sampler2D tShadow;   // the cup's outline, white on black
+uniform vec2 uShadowOffset;  // where the shadow falls, in screen fractions
 uniform vec3 uBg;
 uniform vec3 uLight;
 uniform vec3 uCyan;
@@ -70,32 +72,60 @@ vec3 liquidMarble(vec2 p, float t) {
   return col;
 }
 
-// the same flow in light colours: mostly white, ribbons of soft pink, a breath of ice blue
+// the same flow in light colours: white, pools of ice blue and ribbons of pink
 vec3 lightMarble(vec2 p, float t) {
   vec2 q = vec2(fbm(p * 1.45 + vec2(t * 0.12, -t * 0.08)), fbm(p * 1.45 + vec2(5.2 - t * 0.07, 1.3 + t * 0.10)));
   vec2 r = vec2(fbm(p * 1.9 + 2.4 * q + vec2(1.7, 9.2) + t * 0.09), fbm(p * 1.9 + 2.4 * q + vec2(8.3, 2.8) - t * 0.06));
   float f = fbm(p * 1.65 + 2.1 * r);
   float ribbon = smoothstep(0.42, 0.72, sin((p.x * 1.8 + r.y * 4.5 + q.x * 2.8) * 1.6) * 0.5 + 0.5);
   vec3 col = uBg;
-  col = mix(col, mix(uLight, uCyan, 0.1), smoothstep(0.4, 0.82, f) * 0.6);
+  col = mix(col, mix(uBg, uCyan, 0.34), smoothstep(0.36, 0.72, f) * 0.9); // clear ice-blue pools
   col = mix(col, mix(uBg, uPink, 0.32), ribbon * 0.9);
-  col = mix(col, uBg, smoothstep(0.4, 0.8, r.x) * 0.65);
+  col = mix(col, uBg, smoothstep(0.36, 0.72, r.x) * 0.85); // white swirls between them
   return col;
 }
 
 void main() {
-  // no halftone: a light, flowing page; the footer's deep colour blooms in at the end
   float aspect = uRes.x / uRes.y;
   vec2 sp = vec2(vUv.x * aspect, vUv.y);
-  vec3 marble = liquidMarble(sp * 1.2, uTime);
+  vec3 marble = liquidMarble(sp * 1.2, uTime); // for the footer bloom
 
-  // the page: white with the flowing marble in light colours, the same from hero to the last section
-  vec3 col = lightMarble(sp * 1.2, uTime);
+  // the blue halftone grid: used to print the cup's shadow in dots
+  vec2 px = vUv * uRes;
+  const float ang = 0.3;
+  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+  mat2 inv = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+  vec2 q = rot * px / uCell;
+  vec2 cell = floor(q) + 0.5;
+  vec2 local = q - cell;
+  vec2 c = (inv * (cell * uCell)) / uRes.y; // cell centre, in screen heights
 
-  // the landing shockwave: a soft ring of colour
   vec2 ripOrigin = vec2(uRippleOrigin.x * aspect, uRippleOrigin.y);
-  float ring = exp(-pow((length(sp - ripOrigin) - uRippleR) / 0.11, 2.0)) * uRippleAmp;
-  col = mix(col, mix(uCyan, uPink, 0.35), clamp(ring * 0.35, 0.0, 1.0));
+  float ring = exp(-pow((length(c - ripOrigin) - uRippleR) / 0.11, 2.0)) * uRippleAmp;
+
+  // the cup's shadow, printed in the same dots: its outline, offset and softened
+  vec2 cuv = c * vec2(1.0 / aspect, 1.0) - uShadowOffset;
+  float sh = 0.0;
+  for (int i = -2; i <= 2; i++) {
+    for (int j = -2; j <= 2; j++) {
+      sh += texture2D(tShadow, cuv + vec2(float(i) * 0.006 / aspect, float(j) * 0.006)).r;
+    }
+  }
+  sh = smoothstep(0.05, 0.8, sh / 25.0);
+
+  // only the shadow (and the landing ring) is printed; no field gathers round the cup
+  float f = clamp(max(ring * 0.42, sh * 0.78) * uGlow, 0.0, 1.0);
+
+  float r = 0.64 * sqrt(f);
+  float aa = 1.2 / uCell;
+  float dotMask = (1.0 - smoothstep(r - aa, r + aa, length(local))) * step(0.025, f);
+
+  vec3 ramp = mix(uLight, uCyan, smoothstep(0.05, 0.5, f));
+  ramp = mix(ramp, uDeep, smoothstep(0.62, 1.0, f));
+
+  // a soft ice-blue page under the dots rather than plain white
+  vec3 page = mix(uBg, uLight, 0.45);
+  vec3 col = mix(page, ramp, dotMask);
 
   // toward the footer the colour blooms out from the cup and takes the whole screen:
   // a soft, wobbly front that grows smoothly with the scroll (no spill, no table)

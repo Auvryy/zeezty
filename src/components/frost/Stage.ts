@@ -39,6 +39,7 @@ const CRUMBS = 520;
 const FROST_GLINTS = 44;
 const MIST_PUFFS = 18;
 const CRUMB_BURST = 28;
+const MASK_LAYER = 1;
 const TOP_SPRINKLES = 120;
 const G = 22; // gravity, scene units per second squared
 const HOP = 3.6; // upward speed as the cup leaves the loader
@@ -408,6 +409,10 @@ export class Stage {
   // everything is drawn here first, then finished on screen with a matte grade.
   // 8-bit sRGB keeps the darks smooth at a quarter of the cost of float; edges are smoothed in the matte pass
   private target = new THREE.WebGLRenderTarget(1, 1, { colorSpace: THREE.SRGBColorSpace });
+  // the cup's outline, small and soft, for its halftone shadow on the page
+  private shadowMask = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private maskMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  private maskClear = new THREE.Color();
   private matte: THREE.ShaderMaterial;
   private matteScene = new THREE.Scene();
   private matteCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -532,6 +537,8 @@ export class Stage {
         uCreamMix: { value: 0 },
         uFooterMix: { value: 0 },
         uFooterOrigin: { value: new THREE.Vector2(0.5, 0.45) },
+        tShadow: { value: this.shadowMask.texture },
+        uShadowOffset: { value: new THREE.Vector2(-0.035, -0.045) },
         uBg: { value: rawVec(c.white) },
         uLight: { value: rawVec(c.frost) },
         uCyan: { value: rawVec(c.cyan) },
@@ -917,6 +924,8 @@ export class Stage {
     this.cup.add(drink, this.chiffonGroup, this.creamGroup, this.crumbBurstMesh, shell, band, this.straw);
     this.cup.scale.setScalar(CUP_SCALE);
     this.cup.position.y = -PIVOT * CUP_SCALE; // turn round the middle of the whole thing
+    // everything in the cup is also on layer 1, which the shadow mask draws
+    this.cup.traverse((o) => o.layers.enable(MASK_LAYER));
   }
 
   private makeIce() {
@@ -1050,6 +1059,7 @@ export class Stage {
     this.halfW = HALF_H * (w / h);
     this.cssH = h;
     this.target.setSize(Math.round(w * dpr), Math.round(h * dpr));
+    this.shadowMask.setSize(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4)));
     this.matte.uniforms.uRes.value.set(w * dpr, h * dpr);
     this.poses = w / h < 0.85 ? TALL : WIDE;
     this.bg.uniforms.uRes.value.set(w * dpr, h * dpr);
@@ -1725,6 +1735,20 @@ export class Stage {
     this.camera.position.set(px * 0.25 + Math.sin(t * 60) * 0.025 * jolt, py * 0.15 - jolt * 0.05, CAM_Z);
     this.camera.lookAt(0, 0, 0);
 
+
+    // the cup's outline, flat white on black, for the halftone shadow
+    this.scene.overrideMaterial = this.maskMat;
+    this.camera.layers.set(MASK_LAYER);
+    const clearAlpha = this.renderer.getClearAlpha();
+    this.renderer.getClearColor(this.maskClear);
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.setRenderTarget(this.shadowMask);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.setClearColor(this.maskClear, clearAlpha);
+    this.camera.layers.set(0);
+    this.scene.overrideMaterial = null;
+
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
@@ -1749,6 +1773,8 @@ export class Stage {
     this.matte.dispose();
     this.scene.environment?.dispose();
     this.target.dispose();
+    this.shadowMask.dispose();
+    this.maskMat.dispose();
     this.renderer.dispose();
   }
 }
