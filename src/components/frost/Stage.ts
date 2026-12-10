@@ -14,17 +14,17 @@ const WIDE: Pose[] = [
   // hero: big and tipped well over, filling the lower right, buried in a tilted bed of ice
   { x: 0.16, y: -0.18, rx: 0.18, ry: -0.18, rz: -0.72, s: 1.74, focus: [0.60, 0.36], focusR: 0.68 },
   // beside the cards the sticker faces the camera (the cup is off to one side, so it turns toward the middle)
-  { x: 0.44, y: -0.26, rx: 0.14, ry: -0.24, rz: 0.06, s: 1.18, focus: [0.72, 0.48], focusR: 0.55 },
-  { x: -0.44, y: -0.24, rx: 0.12, ry: Math.PI * 2 + 0.24, rz: -0.07, s: 1.18, focus: [0.28, 0.46], focusR: 0.55 },
-  { x: 0, y: -0.26, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 1.04, focus: [0.5, 0.45], focusR: 0.68 },
+  { x: 0.42, y: -0.2, rx: 0.14, ry: -0.24, rz: 0.06, s: 1.42, focus: [0.72, 0.48], focusR: 0.55 },
+  { x: -0.42, y: -0.2, rx: 0.12, ry: Math.PI * 2 + 0.24, rz: -0.07, s: 1.42, focus: [0.28, 0.46], focusR: 0.55 },
+  { x: 0, y: -0.36, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 1.18, focus: [0.5, 0.45], focusR: 0.68 },
 ];
 
 // tall screens: text sits on top, the cup below it
 const TALL: Pose[] = [
   { x: -0.02, y: -0.3, rx: 0.16, ry: -0.16, rz: -0.38, s: 1.16, focus: [0.54, 0.34], focusR: 0.52 },
-  { x: 0.02, y: -0.60, rx: 0.14, ry: 0, rz: 0.05, s: 0.72, focus: [0.52, 0.28], focusR: 0.42 },
-  { x: -0.02, y: -0.60, rx: 0.12, ry: Math.PI * 2, rz: -0.06, s: 0.72, focus: [0.48, 0.28], focusR: 0.42 },
-  { x: 0, y: -0.24, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 0.80, focus: [0.5, 0.38], focusR: 0.50 },
+  { x: 0.02, y: -0.5, rx: 0.14, ry: 0, rz: 0.05, s: 0.86, focus: [0.52, 0.28], focusR: 0.42 },
+  { x: -0.02, y: -0.5, rx: 0.12, ry: Math.PI * 2, rz: -0.06, s: 0.86, focus: [0.48, 0.28], focusR: 0.42 },
+  { x: 0, y: -0.24, rx: 0.09, ry: Math.PI * 2, rz: 0, s: 0.98, focus: [0.5, 0.38], focusR: 0.50 },
 ];
 
 export const SECTION_COUNT = WIDE.length;
@@ -40,7 +40,6 @@ const FROST_GLINTS = 44;
 const MIST_PUFFS = 18;
 const CRUMB_BURST = 28;
 const TOP_SPRINKLES = 120;
-const BG_SPRINKLES = 110;
 const G = 22; // gravity, scene units per second squared
 const HOP = 3.6; // upward speed as the cup leaves the loader
 
@@ -92,7 +91,6 @@ type Ice = {
   spinVel: THREE.Vector3;
 };
 
-type Splash = { nx: number; ny: number; z: number; delay: number; arc: number; rot: THREE.Euler; spin: THREE.Vector3; phase: number; scale: number };
 type Shard = { pos: THREE.Vector3; vel: THREE.Vector3; life: number; size: number };
 type Mist = { pos: THREE.Vector3; vel: THREE.Vector3; life: number; maxLife: number; size: number; rot: number };
 type Glint = { pos: THREE.Vector3; speed: number; phase: number; size: number; front: boolean };
@@ -418,10 +416,6 @@ export class Stage {
   private chiffonGroup = new THREE.Group();
   private creamGroup = new THREE.Group();
   private sprinkleColors: THREE.Color[] = [];
-  private bgSprinkles: THREE.InstancedMesh | null = null;
-  private splash: Splash[] = [];
-  private splashFrom = new THREE.Vector3();
-  private splashTmp = new THREE.Euler();
   private straw = new THREE.Group();
   private strawBase = new THREE.Vector3();
   private textures: THREE.Texture[] = [];
@@ -537,7 +531,6 @@ export class Stage {
         uRippleAmp: { value: 0 },
         uCreamMix: { value: 0 },
         uFooterMix: { value: 0 },
-        uProgress: { value: 0 },
         uFooterOrigin: { value: new THREE.Vector2(0.5, 0.45) },
         uBg: { value: rawVec(c.white) },
         uLight: { value: rawVec(c.frost) },
@@ -882,30 +875,6 @@ export class Stage {
     topSprinkles.count = placed;
     this.creamGroup.add(topSprinkles);
 
-    // sprinkles that splash out of the cup into the background on the way to the second section
-    this.bgSprinkles = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.03, 0.15, 3, 8), sprinkleMat, BG_SPRINKLES);
-    this.bgSprinkles.frustumCulled = false;
-    this.bgSprinkles.count = 0;
-    for (let i = 0; i < BG_SPRINKLES; i++) {
-      // spread over the whole screen, a little thinner right in the middle
-      let nx = rand() * 2 - 1;
-      const ny = rand() * 2 - 1;
-      if (Math.abs(nx) < 0.3 && rand() < 0.5) nx = Math.sign(nx || 1) * (0.3 + rand() * 0.7);
-      this.splash.push({
-        nx: nx * 1.08,
-        ny: ny * 1.08,
-        z: -1.5 - rand() * 6,
-        delay: rand(),
-        arc: 0.8 + rand() * 1.6,
-        rot: new THREE.Euler(rand() * 6, rand() * 6, rand() * 6),
-        spin: new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(9),
-        phase: rand() * Math.PI * 2,
-        scale: 0.7 + rand() * 0.6,
-      });
-      this.bgSprinkles.setColorAt(i, this.sprinkleColors[i % this.sprinkleColors.length]);
-    }
-    this.scene.add(this.bgSprinkles);
-
     // the sticker, a thin band just outside the cup wall
     const y0 = 0.8; // just under the rim, so it shows above the ice
     const y1 = 1.4;
@@ -1116,7 +1085,6 @@ export class Stage {
     if (this.mistMesh) this.mistMesh.count = MIST_PUFFS;
     if (this.crumbBurstMesh) this.crumbBurstMesh.count = CRUMB_BURST;
     if (this.shadowDisc) this.shadowDisc.visible = true;
-    if (this.bgSprinkles) this.bgSprinkles.count = BG_SPRINKLES;
     const meshes: THREE.Object3D[] = [];
     this.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o);
@@ -1140,7 +1108,6 @@ export class Stage {
     if (this.mistMesh) this.mistMesh.count = 0;
     if (this.crumbBurstMesh) this.crumbBurstMesh.count = 0;
     if (this.shadowDisc) this.shadowDisc.visible = false;
-    if (this.bgSprinkles) this.bgSprinkles.count = 0;
     this.creamGroup.visible = this.variant === "cream";
     this.warming = false;
     this.render(0);
@@ -1565,43 +1532,6 @@ export class Stage {
     this.holder.rotation.set(cur.rx + sp.rx, cur.ry + sp.ry + (rm ? 0 : this.userSpin), cur.rz + sp.rz);
     this.holder.scale.setScalar(cur.s);
 
-    // sprinkles splash up out of the cup and fan out into the background on the way to the
-    // second section, tied to the scroll so it plays smoothly both ways, then drift slowly
-    if (this.bgSprinkles && !this.warming) {
-      const go = clamp01((s - 0.12) / 0.8) * this.settle;
-      if (go <= 0.001) {
-        this.bgSprinkles.count = 0;
-      } else {
-        this.creamGroup.getWorldPosition(this.splashFrom);
-        const tanH = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-        const shown = this.poses === TALL ? 60 : BG_SPRINKLES; // fewer on a narrow screen
-        this.splash.forEach((d, i) => {
-          if (i >= shown) return;
-          const local = rm ? 1 : clamp01((go - d.delay * 0.4) / 0.6);
-          const e = 1 - Math.pow(1 - local, 3);
-          const depth = CAM_Z - d.z;
-          const hy = depth * tanH;
-          const hx = hy * this.camera.aspect;
-          const drift = rm ? 0 : 1;
-          const homeX = d.nx * hx + Math.sin(t * 0.21 + d.phase) * 0.12 * drift;
-          const homeY = d.ny * hy + Math.cos(t * 0.17 + d.phase) * 0.1 * drift;
-          this.dummy.position.set(
-            this.splashFrom.x + (homeX - this.splashFrom.x) * e,
-            this.splashFrom.y + (homeY - this.splashFrom.y) * e + Math.sin(Math.PI * e) * d.arc,
-            this.splashFrom.z + (d.z - this.splashFrom.z) * e,
-          );
-          const tumble = rm ? 0 : (1 - e) * 2.2 + t * 0.12;
-          this.splashTmp.set(d.rot.x + d.spin.x * tumble, d.rot.y + d.spin.y * tumble, d.rot.z + d.spin.z * tumble);
-          this.dummy.rotation.copy(this.splashTmp);
-          this.dummy.scale.setScalar(local <= 0 ? 0.0001 : d.scale * (0.35 + 0.65 * e));
-          this.dummy.updateMatrix();
-          this.bgSprinkles!.setMatrixAt(i, this.dummy.matrix);
-        });
-        this.bgSprinkles.instanceMatrix.needsUpdate = true;
-        this.bgSprinkles.count = shown;
-      }
-    }
-
     // soft ground/float shadow once out of the ice
     if (this.shadowDisc && !this.warming) {
       const shFade = (1 - inIce) * this.settle;
@@ -1643,7 +1573,6 @@ export class Stage {
     // the footer colour blooms from wherever the cup is on screen
     const footerMix = smoother(clamp01((s - (SECTION_COUNT - 1.6)) / 0.6));
     u.uFooterMix.value = footerMix;
-    u.uProgress.value = clamp01(s / (SECTION_COUNT - 1.4));
     this.footerTmp.setFromMatrixPosition(this.holder.matrixWorld).project(this.camera);
     u.uFooterOrigin.value.set(this.footerTmp.x * 0.5 + 0.5, this.footerTmp.y * 0.5 + 0.5);
 

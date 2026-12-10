@@ -25,7 +25,6 @@ uniform float uRippleAmp;   // 0..1 wave amplitude
 uniform float uCreamMix;    // 0..1 blend toward cream frost balance
 uniform float uFooterMix;   // 0..1 the liquid colour burst taking over toward the footer
 uniform vec2 uFooterOrigin; // 0..1 of the screen, where the burst blooms from (the cup)
-uniform float uProgress;    // 0..1 how far down the page: the colour builds toward the footer
 uniform vec3 uBg;
 uniform vec3 uLight;
 uniform vec3 uCyan;
@@ -71,24 +70,27 @@ vec3 liquidMarble(vec2 p, float t) {
   return col;
 }
 
+// the same flow in light colours: mostly white, ribbons of soft pink, a breath of ice blue
+vec3 lightMarble(vec2 p, float t) {
+  vec2 q = vec2(fbm(p * 1.45 + vec2(t * 0.12, -t * 0.08)), fbm(p * 1.45 + vec2(5.2 - t * 0.07, 1.3 + t * 0.10)));
+  vec2 r = vec2(fbm(p * 1.9 + 2.4 * q + vec2(1.7, 9.2) + t * 0.09), fbm(p * 1.9 + 2.4 * q + vec2(8.3, 2.8) - t * 0.06));
+  float f = fbm(p * 1.65 + 2.1 * r);
+  float ribbon = smoothstep(0.42, 0.72, sin((p.x * 1.8 + r.y * 4.5 + q.x * 2.8) * 1.6) * 0.5 + 0.5);
+  vec3 col = uBg;
+  col = mix(col, mix(uLight, uCyan, 0.1), smoothstep(0.4, 0.82, f) * 0.6);
+  col = mix(col, mix(uBg, uPink, 0.32), ribbon * 0.9);
+  col = mix(col, uBg, smoothstep(0.4, 0.8, r.x) * 0.65);
+  return col;
+}
+
 void main() {
-  // no halftone: the page is the footer's liquid colour, pale and mostly white in the hero,
-  // gathering more colour with every section, always drifting so it is never still
+  // no halftone: a light, flowing page; the footer's deep colour blooms in at the end
   float aspect = uRes.x / uRes.y;
   vec2 sp = vec2(vUv.x * aspect, vUv.y);
   vec3 marble = liquidMarble(sp * 1.2, uTime);
 
-  // a little more colour around the cup, the far side stays light for the text
-  vec2 focus = vec2(uFocus.x * aspect, uFocus.y);
-  float d = length(sp - focus) / max(uFocusR, 0.0001);
-  float near = exp(-d * d * 0.9) * uGlow;
-
-  // white patches that drift and shrink as the page fills with colour
-  float white = smoothstep(0.4, 0.7, fbm(sp * 1.1 + vec2(uTime * 0.012, 7.3))) * (1.0 - 0.75 * uProgress);
-  float amount = mix(0.22, 0.62, uProgress) * (0.6 + 0.55 * near) * (1.0 - white);
-  vec3 tint = mix(marble, uLight, mix(0.45, 0.15, uProgress)); // pale at first, richer later
-  vec3 page = mix(uLight, uBg, 0.35);
-  vec3 col = mix(page, tint, clamp(amount, 0.0, 1.0));
+  // the page: white with the flowing marble in light colours, the same from hero to the last section
+  vec3 col = lightMarble(sp * 1.2, uTime);
 
   // the landing shockwave: a soft ring of colour
   vec2 ripOrigin = vec2(uRippleOrigin.x * aspect, uRippleOrigin.y);
